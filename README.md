@@ -2,6 +2,8 @@
 
 [![ci](https://github.com/joseruiz1571/colophon/actions/workflows/ci.yml/badge.svg)](https://github.com/joseruiz1571/colophon/actions/workflows/ci.yml)
 
+**In plain words.** A colophon is the statement at the back of a book that records who made it, where, and how. This is that statement for AI agents: a signed, machine-readable record of what an agent was allowed to do, what it tried to do, what it was refused, and the evidence behind each of those facts. Colophon does not enforce anything, and it does not judge whether the policy was the right one. It makes the decisions of whatever did the enforcing into evidence a stranger can check.
+
 **Colophon emits a signed session packet: operator Declaration → signed Record → Decisions from a policy enforcement point (the reference MCP gate or a foreign adapter) → hash-chained Trace → content-addressed Evidence → control findings as OSCAL Assessment Results → Sigstore/Cosign-signed bundle a stranger can verify with only the directory and a public key.**
 
 The gate is the reference microphone. The packet is the product.
