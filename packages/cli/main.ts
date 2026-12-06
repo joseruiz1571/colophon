@@ -223,7 +223,7 @@ async function main(argv: string[]): Promise<number> {
     let keyless: KeylessIdentity | undefined;
     if (flags["keyless"] !== undefined) {
       // Keyless: the packet is signed by the ambient OIDC identity (CI), and the
-      // Record must verify against the identity named here. No silent fallback
+      // Record must verify against the identity named here. Nothing falls back
       // to the environment: a keyless seal names its signer on the command line.
       if (typeof flags["keyless"] === "string") throw new Error("--keyless takes no value");
       keyless = keylessFlags(flags);

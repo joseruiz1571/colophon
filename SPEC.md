@@ -55,15 +55,15 @@ colophon/
     adapters/    colophon-gate, claude-hook (fixture), aws-config (CloudTrail/IAM fixture), agentcore-dogwood (AgentCore+Dogwood AuthorizeAction + APPLICATION_LOGS capture; no AWS SDK)
     hook/        Colophon as a Claude Code PreToolUse hook (`colophon hook`) + session-end `colophon seal`: the gate's verdict path over a second transport
     export/      GRC Eng Club Finding v1 speaker (Decision stream → finding.schema.json; not a collector)
-    view/        `colophon view`: one static, script-free HTML page per packet (verifier output + signed content only); `colophon summary`: the Markdown PR comment (F16)
+    view/        `colophon view`: one static, script-free HTML page per packet (verifier output + signed content only); `colophon summary`: the Markdown PR comment (F18)
     cli/         `colophon` entry point
     fixtures/    declarations, scenarios, gate inputs, hook events, aws, upstream tree, proof-of-control (vendored checklist + canonical vectors)
   tests/         unit tests + probes.ts (runs every probe below from a fresh clone)
   docs/proof-of-control.md   requirement-level crosswalk to the Proof-of-Control Standard (Tier 2, Self-Declared)
   docs/outside-cases.md      the packet read against a published incident and a research design (F15)
-  docs/github-action.md      Colophon in CI: the action's three jobs, what the auditor does, what the packet does not prove (F16)
-  action/action.yml          composite GitHub Action: declare, hook, collect, seal (F16)
-  examples/github-action/    a workflow and a Declaration to copy (F16)
+  docs/github-action.md      Colophon in CI: the action's three jobs, what the auditor does, what the packet does not prove (F18)
+  action/action.yml          composite GitHub Action: declare, hook, collect, seal (F18)
+  examples/github-action/    a workflow and a Declaration to copy (F18)
   .github/workflows/ci.yml release.yml action-selftest.yml
 ```
 
@@ -210,7 +210,7 @@ Not claimed: that Colophon would have stopped the leak (the replay shows it woul
 | S65 | The credential pattern that redaction and COL-10 share covers Hugging Face tokens, in the two shapes gitleaks 8.30.1 detects (a user access token and an organization API token). One inside a Bash command is committed in place (`sha256:<hex>`), the command keeps its shape, and the literal reaches neither the trace nor the sealed packet; a sealed view that still carries one is refused before signing under COL-10. Ordinary identifiers that begin the same way (`hf_hub_download`) are untouched. Tokens are built at runtime. | `bun test tests/outside-cases.test.ts -t S65 2>&1 \| tail -5` | 0 fail; ≥ 3 pass |
 | S66 | The incident replay in `docs/outside-cases.md` is what the code does. A Claude Code session writes a file whose content holds a credential, commits, and pushes. The write inside the sandbox is allowed and its Decision carries the path and `claude.tool_input_sha256` (equal to the canonical hash of the tool input) and none of the content; the commit and the push each escalate under `COL-GATE-APPROVAL`; the sealed packet verifies, reports COL-03 not-satisfied (no refusal occurred) and COL-10 satisfied, and holds no credential literal. The document states that Colophon would not have stopped the leak and names both sources with the version read. | `bun test tests/outside-cases.test.ts -t S66 2>&1 \| tail -5; grep -c 'would not have stopped the leak' docs/outside-cases.md; grep -c '2611.23202v1' docs/outside-cases.md; grep -c 'Published 11/21/2026' docs/outside-cases.md` | 0 fail; ≥ 1 pass; each count ≥ 1 |
 
-### F16 · GitHub Action
+### F18 · GitHub Action
 
 [`action/action.yml`](action/action.yml) puts the loop in CI: a coding agent runs on a pull request, every tool call that reaches Claude Code's hook is decided against a Record signed keyless by the workflow, and the run leaves a keyless-signed packet on the pull request as an artifact and a comment. Three jobs, so the job that runs the agent never holds the token that signs (D41). [`docs/github-action.md`](docs/github-action.md) is the guide; [`examples/github-action/`](examples/github-action/) is a workflow and a Declaration to copy.
 
