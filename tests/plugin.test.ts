@@ -4,7 +4,7 @@
  * Claude Code's hook events on stdin, as Claude Code does, in an empty state
  * folder and a scratch project. cosign and opa must be on the path.
  */
-import { describe, expect, test } from "bun:test";
+import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { spawnSync } from "node:child_process";
 import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -16,6 +16,9 @@ import { tracePathFor } from "../packages/hook/index.ts";
 import { catchUp, markerPath, pinPath, projectSlug, readPin, STARTER_PATH, type Pin } from "../packages/plugin/index.ts";
 import { readTrace, verifyTrace } from "../packages/trace/trace.ts";
 import { validateDeclaration } from "../packages/schema/validate.ts";
+
+// Each test spawns the wrapper, bun, opa and cosign per call; seconds, not milliseconds.
+setDefaultTimeout(120_000);
 
 const ROOT = resolve(import.meta.dir, "..");
 const WRAPPER = join(ROOT, "plugin", "bin", "colophon-plugin.sh");

@@ -382,9 +382,10 @@ export function pluginStart(raw: string, env: Env = process.env): StartOutput {
   try {
     if (!sessionId) throw new Error("no session id in the SessionStart event");
     const pin = ensurePin(root, sessionId, cwd, env);
-    const where = pin.declaration.origin === "starter" ? `the starter Declaration (${pin.declaration.path}); put your own at ${PROJECT_DECLARATION} to replace it` : `${pin.declaration.path}`;
-    lines.push(`Colophon is recording this session. Every tool call is decided against ${where}, signed as Record ${pin.record_sha256.slice(0, 12)}.`);
-    lines.push(`The signed packet is written when the session ends, under ${pin.packet_root}.`);
+    const which = pin.declaration.origin === "starter" ? "the starter Declaration" : "the Declaration";
+    lines.push(`Colophon is recording this session. Every tool call is decided against ${which} at ${pin.declaration.path}, signed as Record ${pin.record_sha256.slice(0, 12)}.`);
+    if (pin.declaration.origin === "starter") lines.push(`To use your own, put it at ${PROJECT_DECLARATION} in this project.`);
+    lines.push(`The signed packet is written when the session ends, under ${pin.packet_root}; verify it with ${pin.pubkey}.`);
     context = "Colophon, a policy enforcement point, decides every tool call in this session against a signed Declaration. A refused call returns a reason that starts with a rule id in brackets and names the Declaration field that bound it; respect it and do not route around it. An \"ask\" goes to the user.";
   } catch (err) {
     lines.push(`Colophon could not set up this session, so every tool call will be refused until it can: ${(err as Error).message}`);

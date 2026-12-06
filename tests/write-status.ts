@@ -17,7 +17,7 @@ for (const line of spec.split("\n")) {
 }
 const PARTIAL: Record<string, string> = {};
 const NOTES: Record<string, string> = {
-  S81: "Not yet installed into a live Claude Code session from the build machine. `claude plugin validate .` (Claude Code 2.1.337) passed with one warning, a missing listing icon.",
+  S81: "Not yet installed into a live Claude Code session from the build machine. `claude plugin validate .` (Claude Code 2.1.337) passed with one warning, a missing listing icon, and `claude --plugin-dir . plugin details colophon` lists the three hooks.",
   S83: "Exercised by piping Claude Code's documented PreToolUse input through the wrapper with the same command line plugin/hooks.json registers, one process per call; not yet inside a live Claude Code session (D53).",
   S66: "The replay is probed and the document states what the probe checks. The readings of the two sources in docs/outside-cases.md were written by the coding agent; the operator read them on 2026-11-22 and asked for no changes (D40). The checker still cannot tell whether a reading is right (D39).",
   S65: "Found by replaying the Together AI incident shape through the hook (D39). The pattern is a list of known shapes; a credential in an unlisted shape still passes redaction and COL-10.",
