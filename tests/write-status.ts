@@ -30,6 +30,7 @@ const PARTIAL: Record<string, string> = {};
 // Why a probe failed in the run this file is written from, when the cause is the machine and not the code. Cleared on the next run that passes.
 const FAILED: Record<string, string> = {
   S58: "the machine that ran it could not reach Sigstore's trust root (its network proxy refused tuf-repo-cdn.sigstore.dev), so the release packet was not verified there. CI runs this probe with the network.",
+  A3: "gitleaks was not installed on the machine that ran it, so the tree was not scanned there. CI runs gitleaks 8.30.1 on every pull request.",
 };
 const NOTES: Record<string, string> = {
   S80: "Offline against tests/fake-cosign-keyless.sh (D43): proves the plumbing, not the cryptography. The real keyless seal is S86's CI run.",
