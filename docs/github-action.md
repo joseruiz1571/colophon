@@ -85,7 +85,7 @@ Other limits:
 - **Pull requests from forks get no packet.** GitHub does not give a fork's run an OIDC token, so `declare` and `seal` cannot sign. The example runs on `pull_request`, which for a fork fails at `declare`; the self-test workflow skips forks.
 - **Artifacts expire.** The packet lives as long as the repository's artifact retention (90 days by default). Keep a copy elsewhere if the audit window is longer.
 - **The harness's own MCP tools are refused until declared.** claude-code-action gives Claude Code MCP tools of its own, such as one for commenting on the pull request. The hook sees them as MCP calls, and a Declaration that does not name them denies them. Declare the ones you want to allow.
-- **The cost per call is not yet measured.** Every hook call checks the Record's keyless signature with `cosign`, which is slower than a key check. The self-test's log shows the time per call; it has not been written down here yet.
+- **Each call pays for a keyless check.** Every hook call checks the Record's keyless signature with `cosign` before deciding. In the self-test's first run on GitHub's `ubuntu-latest`, eight calls took about two seconds together, so about a quarter of a second each. That is one run, timed to the second from the job log, not a benchmark.
 - **The `github_token` point is not tested.** The example passes `github_token` to claude-code-action so it does not try to exchange an OIDC token in the agent's job, which has none. That is read from the action's documentation and has not been run from this repository.
 
 ## How this is checked
