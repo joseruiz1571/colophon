@@ -97,6 +97,10 @@ bun packages/cli/main.ts seal --session <session_id> --trace-dir out/hook/trace 
 
 Every call binds the Record (hash, signature, lint), decides, appends one chained line to `<trace-dir>/<session_id>.jsonl`, and answers `allow`, `deny`, or `ask` (for `escalate`). Claude tool names are projected onto declared names (`Write` → `fs.write`, `Bash` → `shell.exec`, `WebFetch` → `net.fetch`, `mcp__s__t` → `mcp.s.t`); paths inside the session's working directory become relative so one signed Record holds on any machine; the operator's `defaults.data_class` fills the label Claude Code never sends, recorded as the operator's. The hook rewrites nothing. It fails closed: malformed input, an unverifiable Record, or an OPA failure is a `deny`. The demo's `claude-coder` packet is produced through this path, not a replay. Full recipe and limits: [`docs/claude-code.md`](docs/claude-code.md).
 
+## Colophon in CI (GitHub Action)
+
+A coding agent running on a pull request can leave a packet on that pull request. [`action/`](action/action.yml) is a composite action in four steps over three jobs: `declare` signs the Record keyless as your workflow, `hook` installs the hook for the agent's job (which never holds the signing token), `collect` uploads the trace, and `seal` signs and verifies the packet, uploads it as an artifact with a `view.html` and the `cosign` commands, and posts one comment summarizing what verified. Copy [`examples/github-action/colophon-agent.yml`](examples/github-action/colophon-agent.yml). The guide, and what a CI packet does not prove (calls outside the hook, the trace before sealing, forks), is [`docs/github-action.md`](docs/github-action.md).
+
 ## What the packet proves, and what it does not
 
 | proves | does not prove |

@@ -17,6 +17,10 @@ for (const line of spec.split("\n")) {
 }
 const PARTIAL: Record<string, string> = {};
 const NOTES: Record<string, string> = {
+  S80: "Offline against tests/fake-cosign-keyless.sh (D43): proves the plumbing, not the cryptography. The real keyless seal is S86's CI run.",
+  S81: "Offline against tests/fake-cosign-keyless.sh (D43). The cost a keyless bind adds to each call in CI is not yet measured.",
+  S82: "The comment body. Values from a packet pass an allow-list before they reach Markdown; a packet that did not verify contributes its bundle name only.",
+  S86: "Statically probed here: the workflow's shape and assertions. The real run is on GitHub on every pull request from this repository and is not part of the fresh-clone probe.",
   S66: "The replay is probed and the document states what the probe checks. The readings of the two sources in docs/outside-cases.md were written by the coding agent; the operator read them on 2026-11-22 and asked for no changes (D40). The checker still cannot tell whether a reading is right (D39).",
   S65: "Found by replaying the Together AI incident shape through the hook (D39). The pattern is a list of known shapes; a credential in an unlisted shape still passes redaction and COL-10.",
   S59: "Every cited requirement resolves at its stated level and every row names a file, section, probe, control or verifier line. The grades were written by the coding agent; the operator read them on 2026-11-22 and asked for no changes (D38). The checker still cannot tell whether a grade is right (D35).",

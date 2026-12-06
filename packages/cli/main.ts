@@ -11,7 +11,7 @@ import { createBundle } from "../bundle/manifest.ts";
 import { offlineSigningConfig, signBlobKeyless, signBlobWithKey, verifyBlob } from "../bundle/sign.ts";
 import { verifyBundle } from "../bundle/verify.ts";
 import { loadScenario, runScenario } from "../gate/agent.ts";
-import { bindRecord, lintRecord, recordSignaturePath, runGate } from "../gate/server.ts";
+import { bindRecord, lintRecord, recordSignaturePath, runGate, type KeylessIdentity } from "../gate/server.ts";
 import { serveUpstream } from "../gate/upstream.ts";
 import { findingsFromDir, validateFinding, writeFindings, buildFindings } from "../export/finding/index.ts";
 import { runHook, sealSession, settingsSnippet } from "../hook/index.ts";
@@ -21,8 +21,9 @@ import { formatErrors, validateDeclaration } from "../schema/validate.ts";
 import { TraceWriter, readTrace, verifyTrace } from "../trace/trace.ts";
 import { buildViewModel, outInsideBundle, renderView } from "../view/index.ts";
 import YAML from "yaml";
+import { renderSummary } from "../view/summary.ts";
 import { runDemo } from "./demo.ts";
-import { assessToDir } from "./packet.ts";
+import { assessToDir, type Signer } from "./packet.ts";
 
 type Args = { positional: string[]; flags: Record<string, string | true>; rest: string[] };
 
@@ -55,6 +56,15 @@ function str(flags: Args["flags"], key: string, required = true): string {
   return "";
 }
 
+/** A keyless identity from --certificate-identity-regexp and --oidc-issuer: both or neither. */
+function keylessFlags(flags: Args["flags"]): KeylessIdentity | undefined {
+  const certIdentityRegexp = str(flags, "certificate-identity-regexp", false);
+  const oidcIssuer = str(flags, "oidc-issuer", false);
+  if (!certIdentityRegexp && !oidcIssuer) return undefined;
+  if (!certIdentityRegexp || !oidcIssuer) throw new Error("a keyless identity needs both --certificate-identity-regexp and --oidc-issuer");
+  return { certIdentityRegexp, oidcIssuer };
+}
+
 function out(line: string): void {
   process.stdout.write(line + "\n");
 }
@@ -72,9 +82,11 @@ const USAGE = `colophon — signed session packets for AI agent tool use
   record verify <record> --pubkey <cosign.pub> | --hash-only
   record lint <record>
   gate serve --record <r> --pubkey <pub> --trace <file> --session <id> [--self-test] --upstream <cmd...>
-  hook --record <r> --pubkey <pub> --trace-dir <dir>        (Claude Code PreToolUse on stdin → decision on stdout)
-  hook settings --record <r> --pubkey <pub> --trace-dir <dir>   (prints the .claude/settings.json fragment)
+  hook --record <r> (--pubkey <pub> | <identity>) --trace-dir <dir>        (Claude Code PreToolUse on stdin → decision on stdout)
+  hook settings --record <r> (--pubkey <pub> | <identity>) --trace-dir <dir> [--bun <path>]   (prints the .claude/settings.json fragment)
   seal --session <id> --trace-dir <dir> --record <r> --pubkey <pub> --key <cosign.key> [--password <pw>] --out <dir> [--name <n>]
+  seal --session <id> --trace-dir <dir> --record <r> --keyless <identity> --out <dir> [--name <n>]   (CI: ambient OIDC)
+  summary <bundle>... (--pubkey <pub> | <identity>) [--out <file.md>] [--title <t>] [--link <url>]   (Markdown for a PR comment)
   upstream demo
   agent run --scenario <yaml> --record <r> --pubkey <pub> --out <dir> [--list-tools]
   trace verify <file>
@@ -90,6 +102,8 @@ const USAGE = `colophon — signed session packets for AI agent tool use
   bundle verify <dir> (--pubkey <pub> | --certificate-identity-regexp <re> --oidc-issuer <url>) [--out <dir>]
   view <dir> (--pubkey <pub> | --certificate-identity-regexp <re> --oidc-issuer <url>) --out <file.html>
   demo [--out out/demo] [--keyless]
+
+  <identity> is --certificate-identity-regexp <re> --oidc-issuer <url>: the keyless signer a signature must name.
 `;
 
 async function main(argv: string[]): Promise<number> {
@@ -180,7 +194,8 @@ async function main(argv: string[]): Promise<number> {
   }
 
   if (cmd === "hook" && sub === "settings") {
-    const snippet = settingsSnippet({ cli: resolve(import.meta.dir, "main.ts"), recordPath: str(flags, "record"), pubkeyPath: str(flags, "pubkey"), traceDir: str(flags, "trace-dir") });
+    const keyless = keylessFlags(flags);
+    const snippet = settingsSnippet({ cli: resolve(import.meta.dir, "main.ts"), recordPath: str(flags, "record"), pubkeyPath: keyless ? undefined : str(flags, "pubkey"), keyless, traceDir: str(flags, "trace-dir"), bun: str(flags, "bun", false) || undefined });
     out(JSON.stringify(snippet, null, 2));
     return 0;
   }
@@ -188,29 +203,71 @@ async function main(argv: string[]): Promise<number> {
   if (cmd === "hook") {
     // Exit 0 with a JSON decision is the documented path; a deny is a decision, not a failure.
     const raw = await Bun.stdin.text();
-    const r = runHook(raw, { recordPath: str(flags, "record"), pubkeyPath: str(flags, "pubkey", false) || undefined, traceDir: str(flags, "trace-dir") });
+    // A half-given identity is a deny like any other unusable Record, not a crash: the hook answers every call.
+    let keyless: KeylessIdentity | undefined;
+    let identityProblem = "";
+    try {
+      keyless = keylessFlags(flags);
+    } catch (e) {
+      identityProblem = (e as Error).message;
+    }
+    const r = runHook(raw, { recordPath: str(flags, "record"), pubkeyPath: str(flags, "pubkey", false) || undefined, keyless, traceDir: str(flags, "trace-dir"), startupProblem: identityProblem || undefined });
     out(JSON.stringify(r.output));
     process.stderr.write(`colophon-hook: ${r.output.hookSpecificOutput.permissionDecision} ${r.tool} ${r.verdict.rule_ids.join(",")}${r.sessionId ? "" : " (no session id; nothing recorded)"}\n`);
     return 0;
   }
 
   if (cmd === "seal") {
-    const key = str(flags, "key");
     const outRoot = str(flags, "out");
+    let signer: Signer;
+    let keyless: KeylessIdentity | undefined;
+    if (flags["keyless"] !== undefined) {
+      // Keyless: the packet is signed by the ambient OIDC identity (CI), and the
+      // Record must verify against the identity named here. No silent fallback
+      // to the environment: a keyless seal names its signer on the command line.
+      if (typeof flags["keyless"] === "string") throw new Error("--keyless takes no value");
+      keyless = keylessFlags(flags);
+      if (!keyless) throw new Error("seal --keyless needs --certificate-identity-regexp and --oidc-issuer: the identity the Record and the packet must both carry");
+      if (flags["key"] !== undefined || flags["pubkey"] !== undefined) throw new Error("seal --keyless takes no --key or --pubkey; one packet, one kind of signature");
+      signer = { mode: "keyless", ...keyless };
+    } else {
+      const key = str(flags, "key");
+      signer = { mode: "key", key, pub: str(flags, "pubkey"), password: str(flags, "password", false), signingConfig: offlineSigningConfig(resolve(key, "..")) };
+    }
     const p = sealSession({
       sessionId: str(flags, "session"),
       traceDir: str(flags, "trace-dir"),
       recordPath: str(flags, "record"),
-      pubkeyPath: str(flags, "pubkey", false) || undefined,
+      pubkeyPath: keyless ? undefined : str(flags, "pubkey", false) || undefined,
+      keyless,
       outRoot,
       name: str(flags, "name", false) || undefined,
-      signer: { mode: "key", key, pub: str(flags, "pubkey"), password: str(flags, "password", false), signingConfig: offlineSigningConfig(resolve(key, "..")) },
+      signer,
     });
     const sat = p.results.filter((r) => r.state === "satisfied").length;
     out(`packet ${p.name}: ${p.decisions.length} decisions, controls ${sat}/${p.results.length}, ${p.bundleDir}`);
     for (const c of p.results) out(`  ${c.control.id} ${c.state}`);
     out(`SIGNATURE: ${p.signaturePath}`);
     return 0;
+  }
+
+  if (cmd === "summary") {
+    const dirs = [sub, ...more].filter((d): d is string => typeof d === "string" && d.length > 0);
+    if (dirs.length === 0) fail("summary <bundle>... (--pubkey <pub> | --certificate-identity-regexp <re> --oidc-issuer <url>) [--out <file.md>]");
+    const keyless = keylessFlags(flags);
+    const pubkey = keyless ? undefined : str(flags, "pubkey");
+    const models = dirs.map((dir) => buildViewModel({ dir, pubkey, certIdentityRegexp: keyless?.certIdentityRegexp, oidcIssuer: keyless?.oidcIssuer }));
+    const md = renderSummary(models, { title: str(flags, "title", false) || undefined, link: str(flags, "link", false) || undefined });
+    const file = str(flags, "out", false);
+    if (file) {
+      for (const dir of dirs) if (outInsideBundle(dir, file)) fail(`${file}: refusing to write inside the bundle; an unlisted file would break its manifest`);
+      mkdirSync(resolve(file, ".."), { recursive: true });
+      await Bun.write(file, md);
+    } else process.stdout.write(md);
+    for (const m of models) for (const f of m.failures) process.stderr.write(`FAIL ${m.bundleName}: ${f}\n`);
+    const bad = models.filter((m) => !m.ok).length;
+    if (file) out(bad === 0 ? `summary: ${file} (${models.length} verified)` : `summary: ${file} (${bad} of ${models.length} NOT VERIFIED; their content is withheld)`);
+    return bad === 0 ? 0 : 1;
   }
 
   if (cmd === "upstream" && sub === "demo") {

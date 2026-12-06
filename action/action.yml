@@ -1,0 +1,382 @@
+# Colophon for GitHub Actions: a signed custody packet for a coding agent's
+# run in CI, keyless-signed by your workflow's own identity and attached to
+# the pull request (docs/github-action.md, S80-S86).
+#
+# One action, four steps, three jobs. The agent's job never holds the OIDC
+# token that signs, so the agent cannot sign anything as your workflow:
+#
+#   job declare  (id-token: write)  step: declare   build + keyless-sign the Record
+#   job agent    (no id-token)      step: hook      bind the Record, write Claude Code hook settings
+#                                   ...run the agent with those settings...
+#                                   step: collect   upload the trace (use if: always())
+#   job seal     (id-token: write)  step: seal      seal + keyless-sign + verify each session,
+#                                                   view.html, artifact, job summary, PR comment
+#
+# Every verdict comes from Colophon's gate.rego through OPA, as on a laptop.
+# What the packet does not prove (calls outside the hook, what a shell command
+# did) is stated in the comment and in docs/github-action.md.
+name: "Colophon: seal an agent run"
+description: "Gate a coding agent's tool calls against a signed Declaration and attach a keyless-signed custody packet to the pull request."
+author: "joseruiz1571"
+branding:
+  icon: "file-text"
+  color: "gray-dark"
+
+inputs:
+  step:
+    description: "declare | hook | collect | seal. See the header of this file for which job runs which."
+    required: true
+  declaration:
+    description: "declare: path to the Declaration YAML, relative to the workspace."
+    required: false
+    default: ""
+  name:
+    description: "Prefix for artifact names (<name>-record, <name>-trace, <name>-packet) and the PR comment marker. Change it when one workflow seals more than one agent."
+    required: false
+    default: "colophon"
+  certificate-identity-regexp:
+    description: "The keyless signer the Record and the packet must name. Default: this workflow file at any ref, from GITHUB_WORKFLOW_REF. Set it when the jobs run in a reusable workflow, or to pin a ref."
+    required: false
+    default: ""
+  oidc-issuer:
+    description: "OIDC issuer of the keyless certificate."
+    required: false
+    default: "https://token.actions.githubusercontent.com"
+  trace-dir:
+    description: "hook, collect: where the hook writes traces. Outside the workspace by default, so the Declaration's sandbox keeps the agent's file tools away from it."
+    required: false
+    default: ""
+  comment:
+    description: "seal: 'auto' posts or updates one comment on the pull request the run belongs to; 'false' writes the job summary only."
+    required: false
+    default: "auto"
+  pr-number:
+    description: "seal: the pull request to comment on, when the event does not name one."
+    required: false
+    default: ""
+  github-token:
+    description: "seal: token for the PR comment (needs pull-requests: write, or issues: write)."
+    required: false
+    default: ${{ github.token }}
+  allow-empty:
+    description: "seal: 'true' succeeds when no tool call reached the hook. By default an empty trace fails, because it usually means the hook was not installed."
+    required: false
+    default: "false"
+
+outputs:
+  record:
+    description: "declare, hook: path of the signed Record."
+    value: ${{ steps.record.outputs.record }}
+  settings:
+    description: "hook: path of the Claude Code settings JSON that installs the hook. Pass it to claude-code-action's settings input or to claude --settings."
+    value: ${{ steps.hook.outputs.settings }}
+  trace-dir:
+    description: "hook: where the hook writes traces."
+    value: ${{ steps.paths.outputs.trace }}
+  identity:
+    description: "The certificate identity regexp in force."
+    value: ${{ steps.paths.outputs.identity }}
+  packets:
+    description: "seal: directory with one folder per session (bundle/, view.html) and VERIFY.txt."
+    value: ${{ steps.paths.outputs.packets }}
+  sessions:
+    description: "seal: number of sessions sealed and verified."
+    value: ${{ steps.seal.outputs.sealed }}
+  verified:
+    description: "seal: 'true' only if at least one session was sealed and every sealed packet verified."
+    value: ${{ steps.verdict.outputs.verified }}
+  summary:
+    description: "seal: path of the Markdown summary (the PR comment body)."
+    value: ${{ steps.summary.outputs.file }}
+  artifact-url:
+    description: "seal: URL of the <name>-packet artifact."
+    value: ${{ steps.upload-packet.outputs.artifact-url }}
+
+runs:
+  using: composite
+  steps:
+    - name: Check the step and paths
+      id: paths
+      shell: bash
+      env:
+        STEP: ${{ inputs.step }}
+        NAME: ${{ inputs.name }}
+        RE_IN: ${{ inputs.certificate-identity-regexp }}
+        TRACE_IN: ${{ inputs.trace-dir }}
+      run: |
+        set -euo pipefail
+        case "$STEP" in declare|hook|collect|seal) ;; *) echo "::error::colophon: step must be declare, hook, collect or seal (got '$STEP')"; exit 1;; esac
+        if ! printf '%s' "$NAME" | grep -Eq '^[A-Za-z0-9._-]{1,64}$'; then echo "::error::colophon: name must be 1-64 of A-Z a-z 0-9 . _ -"; exit 1; fi
+        work="$RUNNER_TEMP/colophon-$NAME"
+        mkdir -p "$work/record" "$work/packets"
+        re="$RE_IN"
+        if [ -z "$re" ]; then
+          # The workflow file at any ref. Fulcio's certificate names the workflow as
+          # <server>/<owner>/<repo>/.github/workflows/<file>@<ref>.
+          wf="${GITHUB_WORKFLOW_REF%%@*}"
+          re="^$(printf '%s' "$GITHUB_SERVER_URL/$wf" | sed -e 's/[].*^$()+?{}|\\[]/\\&/g')@.*\$"
+        fi
+        {
+          echo "work=$work"
+          echo "trace=${TRACE_IN:-$work/trace}"
+          echo "packets=$work/packets"
+          echo "identity=$re"
+          echo "cli=$GITHUB_ACTION_PATH/../packages/cli/main.ts"
+          echo "root=$(cd "$GITHUB_ACTION_PATH/.." && pwd)"
+        } >> "$GITHUB_OUTPUT"
+        echo "colophon: step $STEP; signer identity $re"
+
+    - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+      if: inputs.step != 'collect'
+      with:
+        bun-version: "1.4.0"
+
+    - uses: open-policy-agent/setup-opa@b2b258e089860efaadaaf71bf6e3aecb4a3eeff1 # v2.4.0
+      if: inputs.step != 'collect'
+      with:
+        version: "1.19.1"
+
+    - uses: sigstore/cosign-installer@6f9f17788090df1f26f669e9d70d6ae9567deba6 # v4.1.2
+      if: inputs.step != 'collect'
+      with:
+        cosign-release: "v3.1.3"
+
+    - name: Install Colophon (frozen lockfile)
+      if: inputs.step != 'collect'
+      shell: bash
+      working-directory: ${{ steps.paths.outputs.root }}
+      run: bun install --frozen-lockfile
+
+    # ---------- declare ----------
+    - name: Build and keyless-sign the Record
+      if: inputs.step == 'declare'
+      id: declare
+      shell: bash
+      env:
+        CLI: ${{ steps.paths.outputs.cli }}
+        WORK: ${{ steps.paths.outputs.work }}
+        DECL: ${{ inputs.declaration }}
+        RE: ${{ steps.paths.outputs.identity }}
+        ISS: ${{ inputs.oidc-issuer }}
+      run: |
+        set -euo pipefail
+        [ -n "$DECL" ] || { echo "::error::colophon: step declare needs the declaration input"; exit 1; }
+        [ -n "${ACTIONS_ID_TOKEN_REQUEST_URL:-}" ] || { echo "::error::colophon: step declare signs keyless and needs 'permissions: id-token: write' on its job"; exit 1; }
+        rm -rf "$WORK/record" && mkdir -p "$WORK/record"
+        bun "$CLI" declare validate "$DECL"
+        bun "$CLI" record build "$DECL" --out "$WORK/record"
+        r=$(ls "$WORK"/record/*.record.json)
+        bun "$CLI" record lint "$r"
+        bun "$CLI" record sign "$r" --keyless
+        # Verify as the hook and the seal will: against the identity, not just "some signature".
+        cosign verify-blob --bundle "${r%.record.json}.record.sigstore.json" \
+          --certificate-identity-regexp "$RE" --certificate-oidc-issuer "$ISS" "$r"
+
+    - name: Upload the Record
+      if: inputs.step == 'declare'
+      uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+      with:
+        name: ${{ inputs.name }}-record
+        path: ${{ steps.paths.outputs.work }}/record/
+        if-no-files-found: error
+
+    # ---------- hook ----------
+    - name: Download the Record
+      if: inputs.step == 'hook' || inputs.step == 'seal'
+      uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+      with:
+        name: ${{ inputs.name }}-record
+        path: ${{ steps.paths.outputs.work }}/record/
+
+    - name: Locate the Record
+      if: inputs.step != 'collect'
+      id: record
+      shell: bash
+      env:
+        WORK: ${{ steps.paths.outputs.work }}
+      run: |
+        set -euo pipefail
+        n=$(ls "$WORK"/record/*.record.json 2>/dev/null | wc -l)
+        [ "$n" -eq 1 ] || { echo "::error::colophon: expected one signed Record in the <name>-record artifact, found $n"; exit 1; }
+        echo "record=$(ls "$WORK"/record/*.record.json)" >> "$GITHUB_OUTPUT"
+
+    - name: Write the hook settings and bind the Record once
+      if: inputs.step == 'hook'
+      id: hook
+      shell: bash
+      env:
+        CLI: ${{ steps.paths.outputs.cli }}
+        WORK: ${{ steps.paths.outputs.work }}
+        TRACE: ${{ steps.paths.outputs.trace }}
+        REC: ${{ steps.record.outputs.record }}
+        RE: ${{ steps.paths.outputs.identity }}
+        ISS: ${{ inputs.oidc-issuer }}
+      run: |
+        set -euo pipefail
+        if [ -n "${ACTIONS_ID_TOKEN_REQUEST_URL:-}" ]; then
+          echo "::warning::colophon: this job can request an OIDC token, so the agent in it could sign as this workflow. Run the agent in a job without 'id-token: write' (docs/github-action.md)."
+        fi
+        mkdir -p "$TRACE"
+        # The Bun set up above, by absolute path: the agent's own tooling may put another Bun first on PATH.
+        bun "$CLI" hook settings --record "$REC" --certificate-identity-regexp "$RE" --oidc-issuer "$ISS" --trace-dir "$TRACE" --bun "$(command -v bun)" > "$WORK/hook-settings.json"
+        # Preflight: one synthetic call through the installed command, in a scratch
+        # trace dir. A Record that does not bind on this runner fails here, before
+        # the agent starts, instead of denying every call.
+        pre="$WORK/preflight"; rm -rf "$pre"
+        cmd=$(jq -r '.hooks.PreToolUse[0].hooks[0].command' "$WORK/hook-settings.json")
+        cmd="${cmd//"$TRACE"/$pre}"
+        reason=$(jq -nc --arg cwd "$GITHUB_WORKSPACE" '{session_id:"colophon-preflight",cwd:$cwd,hook_event_name:"PreToolUse",tool_name:"Read",tool_input:{file_path:($cwd+"/README.md")}}' | bash -c "$cmd" | jq -r '.hookSpecificOutput.permissionDecisionReason')
+        rm -rf "$pre"
+        case "$reason" in "[COL-GATE-OPA-ERROR]"*) echo "::error::colophon: the hook could not bind the Record on this runner: $reason"; exit 1;; esac
+        echo "settings=$WORK/hook-settings.json" >> "$GITHUB_OUTPUT"
+        echo "colophon: hook installed; traces go to $TRACE"
+
+    # ---------- collect ----------
+    - name: Upload the trace
+      if: inputs.step == 'collect'
+      uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+      with:
+        name: ${{ inputs.name }}-trace
+        path: ${{ steps.paths.outputs.trace }}/
+        if-no-files-found: warn
+
+    # ---------- seal ----------
+    - name: Download the trace
+      if: inputs.step == 'seal'
+      continue-on-error: true
+      uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+      with:
+        name: ${{ inputs.name }}-trace
+        path: ${{ steps.paths.outputs.work }}/trace/
+
+    - name: Seal, sign and verify each session
+      if: inputs.step == 'seal'
+      id: seal
+      shell: bash
+      env:
+        CLI: ${{ steps.paths.outputs.cli }}
+        WORK: ${{ steps.paths.outputs.work }}
+        PACKETS: ${{ steps.paths.outputs.packets }}
+        REC: ${{ steps.record.outputs.record }}
+        RE: ${{ steps.paths.outputs.identity }}
+        ISS: ${{ inputs.oidc-issuer }}
+      run: |
+        set -uo pipefail
+        [ -n "${ACTIONS_ID_TOKEN_REQUEST_URL:-}" ] || { echo "::error::colophon: step seal signs keyless and needs 'permissions: id-token: write' on its job"; exit 1; }
+        rm -rf "$PACKETS" && mkdir -p "$PACKETS"
+        sealed=0; failed=0
+        : > "$WORK/failed.txt"
+        shopt -s nullglob
+        for t in "$WORK"/trace/*.jsonl; do
+          sid=$(basename "$t" .jsonl)
+          echo "::group::seal $sid"
+          if bun "$CLI" seal --session "$sid" --trace-dir "$WORK/trace" --record "$REC" --keyless \
+               --certificate-identity-regexp "$RE" --oidc-issuer "$ISS" --out "$PACKETS" \
+             && bun "$CLI" view "$PACKETS/$sid/bundle" --certificate-identity-regexp "$RE" --oidc-issuer "$ISS" --out "$PACKETS/$sid/view.html"; then
+            rm -rf "$PACKETS/$sid/stage"
+            sealed=$((sealed+1))
+          else
+            echo "::error::colophon: session $sid did not seal and verify; see this group's log"
+            rm -rf "$PACKETS/$sid"
+            echo "$sid" >> "$WORK/failed.txt"
+            failed=$((failed+1))
+          fi
+          echo "::endgroup::"
+        done
+        {
+          echo "A stranger verifies a packet with cosign alone:"
+          echo
+          for b in "$PACKETS"/*/bundle; do
+            s=$(basename "$(dirname "$b")")
+            printf "cosign verify-blob --bundle %s/bundle/manifest.sigstore.json \\\\\n  --certificate-identity-regexp '%s' \\\\\n  --certificate-oidc-issuer %s \\\\\n  %s/bundle/manifest.json\n\n" "$s" "$RE" "$ISS" "$s"
+          done
+          echo "or with the whole chain (records, policy, trace, OSCAL rlinks, manifest, signature):"
+          echo "  colophon bundle verify <session>/bundle --certificate-identity-regexp '$RE' --oidc-issuer $ISS"
+        } > "$PACKETS/VERIFY.txt"
+        echo "sealed=$sealed" >> "$GITHUB_OUTPUT"
+        echo "failed=$failed" >> "$GITHUB_OUTPUT"
+        echo "colophon: $sealed sealed, $failed failed"
+
+    - name: Upload the packets
+      if: inputs.step == 'seal' && steps.seal.outputs.sealed != '0'
+      id: upload-packet
+      uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+      with:
+        name: ${{ inputs.name }}-packet
+        path: ${{ steps.paths.outputs.packets }}/
+        if-no-files-found: error
+
+    - name: Summarize
+      if: inputs.step == 'seal'
+      id: summary
+      shell: bash
+      env:
+        CLI: ${{ steps.paths.outputs.cli }}
+        WORK: ${{ steps.paths.outputs.work }}
+        PACKETS: ${{ steps.paths.outputs.packets }}
+        RE: ${{ steps.paths.outputs.identity }}
+        ISS: ${{ inputs.oidc-issuer }}
+        NAME: ${{ inputs.name }}
+        URL: ${{ steps.upload-packet.outputs.artifact-url }}
+      run: |
+        set -uo pipefail
+        md="$WORK/summary.md"
+        shopt -s nullglob
+        bundles=("$PACKETS"/*/bundle)
+        if [ ${#bundles[@]} -gt 0 ]; then
+          bun "$CLI" summary "${bundles[@]}" --certificate-identity-regexp "$RE" --oidc-issuer "$ISS" \
+            --title "Colophon packet ($NAME)" ${URL:+--link "$URL"} --out "$md" || echo "verify-failed" > "$WORK/summary-failed"
+        else
+          printf '## Colophon packet (%s)\n\nNo packet was sealed: no tool call reached the hook, or every session failed to seal.\n\n' "$NAME" > "$md"
+        fi
+        if [ -s "$WORK/failed.txt" ]; then
+          { echo "### Sessions that did not seal"; echo; while read -r s; do echo "- \`$(printf '%s' "$s" | tr -cd 'A-Za-z0-9._-')\`: see the seal job's log"; done < "$WORK/failed.txt"; echo; } >> "$md"
+        fi
+        cat "$md" >> "$GITHUB_STEP_SUMMARY"
+        echo "file=$md" >> "$GITHUB_OUTPUT"
+
+    - name: Comment on the pull request
+      if: inputs.step == 'seal' && inputs.comment != 'false'
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.github-token }}
+        REPO: ${{ github.repository }}
+        PR: ${{ inputs.pr-number || github.event.pull_request.number || (github.event.issue.pull_request && github.event.issue.number) || '' }}
+        NAME: ${{ inputs.name }}
+        MD: ${{ steps.summary.outputs.file }}
+      run: |
+        set -uo pipefail
+        if [ -z "$PR" ]; then echo "colophon: this run names no pull request; job summary only"; exit 0; fi
+        marker="<!-- colophon-packet:$NAME -->"
+        body=$(mktemp); { echo "$marker"; cat "$MD"; } > "$body"
+        payload=$(jq -n --rawfile b "$body" '{body: $b}')
+        id=$(gh api "repos/$REPO/issues/$PR/comments?per_page=100" --paginate --jq ".[] | select(.body | startswith(\"$marker\")) | .id" 2>/dev/null | tail -1)
+        if [ -n "$id" ] && printf '%s' "$payload" | gh api -X PATCH "repos/$REPO/issues/comments/$id" --input - >/dev/null 2>&1; then
+          echo "colophon: updated comment $id on #$PR"
+        elif printf '%s' "$payload" | gh api -X POST "repos/$REPO/issues/$PR/comments" --input - >/dev/null; then
+          echo "colophon: commented on #$PR"
+        else
+          echo "::warning::colophon: could not comment on #$PR (the job needs pull-requests: write); the job summary has the same text"
+        fi
+
+    - name: Verdict
+      if: inputs.step == 'seal'
+      id: verdict
+      shell: bash
+      env:
+        WORK: ${{ steps.paths.outputs.work }}
+        SEALED: ${{ steps.seal.outputs.sealed }}
+        FAILED: ${{ steps.seal.outputs.failed }}
+        ALLOW_EMPTY: ${{ inputs.allow-empty }}
+      run: |
+        set -uo pipefail
+        ok=true
+        [ "${FAILED:-1}" = "0" ] || ok=false
+        [ ! -e "$WORK/summary-failed" ] || ok=false
+        if [ "${SEALED:-0}" = "0" ] && [ "$ALLOW_EMPTY" != "true" ]; then
+          echo "::error::colophon: no session was sealed. If the agent made tool calls, the hook was not installed (pass the hook step's settings output to the agent)."
+          ok=false
+        fi
+        [ "${SEALED:-0}" = "0" ] && verified=false || verified=$ok
+        echo "verified=$verified" >> "$GITHUB_OUTPUT"
+        $ok || exit 1

@@ -1,0 +1,78 @@
+# Example: Claude Code runs in CI on a pull request, every tool call is
+# decided against a signed Declaration, and the run leaves a keyless-signed
+# Colophon packet on the pull request. Copy to .github/workflows/ and adapt.
+# Full guide, and what the packet does not prove: docs/github-action.md in
+# github.com/joseruiz1571/colophon.
+#
+# Three jobs, on purpose. Only `declare` and `seal` may request the OIDC token
+# that signs; the agent's job may not, so nothing the agent runs can sign as
+# this workflow. Keep it that way: no `id-token: write` on the agent job.
+name: agent with colophon
+
+on:
+  pull_request:
+    types: [opened, synchronize]
+
+permissions:
+  contents: read
+
+jobs:
+  declare:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write          # keyless signing of the Record
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          # Sign the Declaration as it stands on the base branch, so the pull
+          # request under review cannot loosen its own rules. Use the head
+          # instead only if you want a PR to be able to change them.
+          ref: ${{ github.event.pull_request.base.sha }}
+      - uses: joseruiz1571/colophon/action@main   # pin to a commit SHA when you adopt it
+        with:
+          step: declare
+          declaration: .colophon/declaration.yaml
+
+  agent:
+    needs: declare
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write          # only if the agent pushes; read otherwise
+      pull-requests: write     # for the agent's own PR comments
+      # no id-token here
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: joseruiz1571/colophon/action@main
+        id: colophon
+        with:
+          step: hook
+      - uses: anthropics/claude-code-action@c3d45e8e941e1b2ad7b278c57482d9c5bf1f35b3 # v1.0.99
+        with:
+          anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
+          # With a token given here the action should not need to exchange an
+          # OIDC token for its GitHub App token, which this job cannot request.
+          # (Read from the action's documentation, not tested from this repo.)
+          github_token: ${{ secrets.GITHUB_TOKEN }}
+          # Installs the Colophon PreToolUse hook for this session.
+          settings: ${{ steps.colophon.outputs.settings }}
+          prompt: |
+            Run the test suite. If a test fails, fix the code under src/ and
+            explain the fix in a comment on this pull request.
+      - uses: joseruiz1571/colophon/action@main
+        if: always()           # upload the trace even when the agent fails
+        with:
+          step: collect
+
+  seal:
+    needs: agent
+    if: always() && needs.agent.result != 'skipped'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write          # keyless signing of the packet
+      pull-requests: write     # the summary comment
+    steps:
+      - uses: joseruiz1571/colophon/action@main
+        with:
+          step: seal
