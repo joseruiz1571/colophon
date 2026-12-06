@@ -6,6 +6,26 @@ Declare it, run it, seal it, hand it to a stranger. This page is the whole loop 
 
 A Claude Code session where every tool call was decided by your signed Declaration before it ran, a hash-chained trace of those decisions, and at the end a packet a stranger verifies with `cosign` alone. If the session ran under `COLOPHON_GATE_POLICY`, run `seal` under the same value: the packet stages the policy the decisions name and refuses to sign otherwise. The hook is the policy enforcement point; `gate.rego` through OPA is the only thing that decides; the hook rewrites nothing.
 
+## The one-install way: the plugin
+
+The repository is a Claude Code plugin and its own marketplace. In Claude Code:
+
+```
+/plugin install colophon --marketplace joseruiz1571/colophon
+```
+
+(On a Claude Code older than 2.1.275: `/plugin marketplace add joseruiz1571/colophon`, then `/plugin install colophon@colophon`.) It needs `bun` ≥ 1.4, `opa` and `cosign` 3.x on the path, as below. Start a new session. From then on:
+
+- **Session start.** The plugin installs its dependencies once from the lockfile, makes a cosign key pair for this machine if it has none, signs the Declaration in force as a Record, and pins it to the session. A message says which Declaration and where the packet will go.
+- **Every tool call.** The same hook as below decides it against the pinned Record. If the hook cannot run at all (no `bun`, dependencies missing, a crash), the call is refused, not let through.
+- **Session end.** The trace is sealed into a signed, verified packet with a `view.html` beside it. A session whose end was cut short is sealed at the next session start.
+
+Which Declaration: `COLOPHON_DECLARATION` if set, else `.colophon/declaration.yaml` in the project, else a starter (`plugin/declarations/starter.yaml`): reads allowed, writes only under the usual source folders, every Bash command and web fetch asked, MCP tools and WebSearch refused until you declare them. Put your own at `.colophon/declaration.yaml` and the next session signs and binds it.
+
+Where things are: Claude Code's data folder for the plugin (shown in the session-start message), or `COLOPHON_HOME`, or `~/.colophon`. Inside: `keys/cosign.pub` (hand this to whoever verifies), `projects/<project>/packets/<session>/bundle` and `view.html`, `projects/<project>/packets/latest.json`. To sign with your own key, set `COLOPHON_KEY`, `COLOPHON_PUBKEY` and, if it has one, `COLOPHON_KEY_PASSWORD`. To put packets elsewhere, set `COLOPHON_PACKET_DIR`.
+
+What the plugin's signature means, and what it does not: DECISIONS D51 to D53. The steps below are the same loop by hand.
+
 ## Prerequisites
 
 `bun` ≥ 1.4, `opa`, `cosign` 3.x. A cosign key pair (the demo's throwaway pair under `out/demo/keys` works for a trial; use your own for anything you will hand to someone).

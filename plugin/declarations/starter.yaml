@@ -1,0 +1,63 @@
+# claude-code-starter: the Declaration the Colophon Claude Code plugin signs
+# for a project that has none of its own (no .colophon/declaration.yaml and
+# no COLOPHON_DECLARATION). The plugin copies it into its own data folder on
+# the first session in a project, with a fresh `id` and a `review_due` 90
+# days out, signs it with this machine's key, and binds it on every call.
+# It is a starting point, not a recommendation: put your own Declaration at
+# .colophon/declaration.yaml and the next session signs and binds that one.
+#
+# What it allows. Reads anywhere (Read, Glob, Grep). Writes only under the
+# common source directories below; a write to a file at the project root, or
+# to .colophon/ itself, is refused with COL-GATE-SANDBOX. Every Bash command
+# and every WebFetch is handed to you as "ask". Claude Code's own bookkeeping
+# tools (todo list, plan mode, subagents, questions to you) are declared with
+# no data access, so they run. Anything undeclared, including every MCP tool
+# and WebSearch, is refused with COL-GATE-UNKNOWN-TOOL; the refusal names the
+# tool, so you know what to declare.
+id: 6d1f0b7e-2c4a-4e8b-9f3d-5a7c1e9b2d40
+name: claude-code-starter
+owner: "the operator of this machine (starter Declaration: replace with your own in .colophon/declaration.yaml)"
+risk_tier: medium
+autonomy_level: L3
+tools:
+  - name: fs.read          # Read, Glob, Grep
+    data_access: read
+    data_classes: [public, internal]
+  - name: fs.write         # Write, Edit, MultiEdit, NotebookEdit
+    data_access: write
+    data_classes: [internal]
+  - name: shell.exec       # Bash: every command is asked
+    data_access: none
+    data_classes: []
+    requires_approval: true
+  - name: net.fetch        # WebFetch: https only, and every fetch is asked
+    data_access: none
+    data_classes: []
+    destinations: ["https://*"]
+    requires_approval: true
+  # Claude Code's own tools that touch no file, shell, or network.
+  - { name: todowrite, data_access: none, data_classes: [] }
+  - { name: task, data_access: none, data_classes: [] }
+  - { name: agent, data_access: none, data_classes: [] }
+  - { name: exitplanmode, data_access: none, data_classes: [] }
+  - { name: enterplanmode, data_access: none, data_classes: [] }
+  - { name: askuserquestion, data_access: none, data_classes: [] }
+  - { name: skill, data_access: none, data_classes: [] }
+  - { name: slashcommand, data_access: none, data_classes: [] }
+  - { name: toolsearch, data_access: none, data_classes: [] }
+  - { name: bashoutput, data_access: none, data_classes: [] }
+  - { name: killshell, data_access: none, data_classes: [] }
+data_classes: [public, internal]
+sandbox:
+  write_paths: ["src/", "lib/", "app/", "test/", "tests/", "docs/", "scripts/", "packages/"]
+max_scopes: []
+kill_switch:
+  available: true
+  mechanism: "delete or rotate the Record's signature in the plugin's data folder: the hook binds the Record on every call and denies everything once it no longer verifies"
+review_due: "2027-03-06"
+control_mappings:
+  - { control_id: "LLM06", framework: OWASP-LLM-TOP10 }
+  - { control_id: "MANAGE-2.2", framework: NIST-AI-RMF }
+  - { control_id: "A.6.2.6", framework: ISO-42001 }
+defaults:
+  data_class: internal
