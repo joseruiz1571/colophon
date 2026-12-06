@@ -1,0 +1,5 @@
+{
+  "permissions": {
+    "allow": ["Edit(docs/)", "Edit(README.md)"]
+  }
+}

@@ -18,9 +18,10 @@
  * Which Declaration: COLOPHON_DECLARATION (a path, relative to the session's
  * working directory), else <cwd>/.colophon/declaration.yaml, else the bundled
  * starter (plugin/declarations/starter.yaml) copied once per project into the
- * state folder with a fresh id and a review date 90 days out. `colophon init`,
- * once it exists, belongs at the starter step: draft the project's own
- * Declaration instead of copying the starter.
+ * state folder with a fresh id and a review date 90 days out. To leave the
+ * starter, `colophon init --out .colophon/declaration.yaml` drafts the
+ * project's own; the plugin never runs init itself, because it signs what it
+ * finds and an init draft is unsigned intent until the operator reads it (D52).
  *
  * This module routes and stores. It decides nothing: every verdict still
  * comes from gate.rego through runHook, and every failure it meets in front
@@ -141,7 +142,7 @@ export function resolveDeclaration(cwd: string, root: string, env: Env = process
   }
   const project = join(cwd, PROJECT_DECLARATION);
   if (existsSync(project)) return { path: project, origin: "project" };
-  // Once `colophon init` exists, this is where it drafts the project's own Declaration (D52).
+  // No project Declaration: the starter. `colophon init` writes the project path above; the plugin never runs it (D52).
   const copy = join(root, "projects", projectSlug(cwd), "declaration.yaml");
   if (!existsSync(copy)) {
     const text = readFileSync(STARTER_PATH, "utf8");

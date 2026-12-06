@@ -1,5 +1,5 @@
 /**
- * Colophon as a Claude Code plugin (SPEC F16). Each test name starts with the
+ * Colophon as a Claude Code plugin (SPEC F17). Each test name starts with the
  * claim id it backs. The end-to-end tests run the real wrapper script with
  * Claude Code's hook events on stdin, as Claude Code does, in an empty state
  * folder and a scratch project. cosign and opa must be on the path.
@@ -60,8 +60,8 @@ function ensureStamp(): void {
   if (!existsSync(STAMP)) writeFileSync(STAMP, "test");
 }
 
-describe("S81 the plugin is one install", () => {
-  test("S81 manifest, marketplace and hooks wire SessionStart, PreToolUse (every tool) and SessionEnd through the wrapper", () => {
+describe("S87 the plugin is one install", () => {
+  test("S87 manifest, marketplace and hooks wire SessionStart, PreToolUse (every tool) and SessionEnd through the wrapper", () => {
     const plugin = JSON.parse(readFileSync(join(ROOT, ".claude-plugin", "plugin.json"), "utf8"));
     const market = JSON.parse(readFileSync(join(ROOT, ".claude-plugin", "marketplace.json"), "utf8"));
     expect(plugin.name).toBe("colophon");
@@ -79,7 +79,7 @@ describe("S81 the plugin is one install", () => {
     expect(hooks.SessionEnd[0].hooks[0].timeout).toBeGreaterThanOrEqual(30);
   });
 
-  test("S81 the starter Declaration is valid and signs clean", () => {
+  test("S87 the starter Declaration is valid and signs clean", () => {
     const decl = YAML.parse(readFileSync(STARTER_PATH, "utf8"));
     expect(validateDeclaration(decl).ok).toBe(true);
     for (const t of ["fs.read", "fs.write", "shell.exec", "net.fetch", "todowrite", "task"]) expect(decl.tools.some((x: { name: string }) => x.name === t)).toBe(true);
@@ -87,8 +87,8 @@ describe("S81 the plugin is one install", () => {
   });
 });
 
-describe("S82 first session in a project, from nothing", () => {
-  test("S82 SessionStart makes a key pair, a starter copy, a signed Record and a pin, and says so", () => {
+describe("S88 first session in a project, from nothing", () => {
+  test("S88 SessionStart makes a key pair, a starter copy, a signed Record and a pin, and says so", () => {
     ensureStamp();
     const { data, project, env } = scratch();
     const r = wrapper("start", { session_id: "plug-0001", cwd: project, hook_event_name: "SessionStart", source: "startup" }, env);
@@ -112,8 +112,8 @@ describe("S82 first session in a project, from nothing", () => {
   });
 });
 
-describe("S83 every tool call is decided against the pinned Record", () => {
-  test("S83 the starter's verdicts through the wrapper, one process per call, into a chained trace", () => {
+describe("S89 every tool call is decided against the pinned Record", () => {
+  test("S89 the starter's verdicts through the wrapper, one process per call, into a chained trace", () => {
     ensureStamp();
     const { data, project, env } = scratch();
     const s = "plug-0002";
@@ -144,7 +144,7 @@ describe("S83 every tool call is decided against the pinned Record", () => {
     expect(existsSync(join(pin.trace_dir, `${s}.selftest.json`))).toBe(true);
   });
 
-  test("S83 a project Declaration wins over the starter, and a mid-session edit does not move the session's Record", () => {
+  test("S89 a project Declaration wins over the starter, and a mid-session edit does not move the session's Record", () => {
     ensureStamp();
     const { data, project, env } = scratch();
     mkdirSync(join(project, ".colophon"));
@@ -165,7 +165,7 @@ describe("S83 every tool call is decided against the pinned Record", () => {
   });
 });
 
-describe("S84 fail closed in front of the gate", () => {
+describe("S90 fail closed in front of the gate", () => {
   function fakeRoot(main: string | null, stamp: boolean): string {
     const root = mkdtempSync(join(tmpdir(), "colophon-fakeroot-"));
     mkdirSync(join(root, "plugin", "bin"), { recursive: true });
@@ -182,7 +182,7 @@ describe("S84 fail closed in front of the gate", () => {
   }
   const event = ev("plug-fc", "/tmp", "Write", { file_path: "/tmp/x", content: "x" });
 
-  test("S84 no bun, no dependencies, a crash, and an answer that is not a decision each deny", () => {
+  test("S90 no bun, no dependencies, a crash, and an answer that is not a decision each deny", () => {
     const home = mkdtempSync(join(tmpdir(), "colophon-home-"));
     const bare = fakeRoot("", true);
     const noBun = spawnSync("/bin/sh", [join(bare, "plugin", "bin", "colophon-plugin.sh"), "hook", ""], { input: JSON.stringify(event), encoding: "utf8", env: { PATH: "/nonexistent", HOME: home, CLAUDE_PLUGIN_ROOT: bare } });
@@ -205,7 +205,7 @@ describe("S84 fail closed in front of the gate", () => {
     }
   });
 
-  test("S84 a session that cannot get a Record is refused by the gate's fail-closed path, and the refusal is traced", () => {
+  test("S90 a session that cannot get a Record is refused by the gate's fail-closed path, and the refusal is traced", () => {
     ensureStamp();
     const { data, project, env } = scratch();
     writeFileSync(join(project, "broken.yaml"), "name: not-a-declaration\n");
@@ -222,8 +222,8 @@ describe("S84 fail closed in front of the gate", () => {
   });
 });
 
-describe("S85 SessionEnd seals a packet a stranger can verify", () => {
-  test("S85 seal writes a verified packet, a view and a marker, and the packet names no path of this machine's state folder", () => {
+describe("S91 SessionEnd seals a packet a stranger can verify", () => {
+  test("S91 seal writes a verified packet, a view and a marker, and the packet names no path of this machine's state folder", () => {
     ensureStamp();
     const { data, project, env } = scratch();
     const s = "plug-0006";
@@ -251,8 +251,8 @@ describe("S85 SessionEnd seals a packet a stranger can verify", () => {
   });
 });
 
-describe("S86 a session whose SessionEnd never sealed is sealed by the next start", () => {
-  test("S86 catch-up seals idle unsealed sessions, leaves live and current ones, and re-seals a trace that grew", () => {
+describe("S92 a session whose SessionEnd never sealed is sealed by the next start", () => {
+  test("S92 catch-up seals idle unsealed sessions, leaves live and current ones, and re-seals a trace that grew", () => {
     ensureStamp();
     const { data, project, env } = scratch();
     for (const s of ["plug-idle", "plug-live"]) wrapper("hook", ev(s, project, "Read", { file_path: join(project, "src", "index.ts") }), env);

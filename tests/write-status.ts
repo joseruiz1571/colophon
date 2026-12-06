@@ -17,8 +17,8 @@ for (const line of spec.split("\n")) {
 }
 const PARTIAL: Record<string, string> = {};
 const NOTES: Record<string, string> = {
-  S81: "Not yet installed into a live Claude Code session from the build machine. `claude plugin validate .` (Claude Code 2.1.337) passed with one warning, a missing listing icon, and `claude --plugin-dir . plugin details colophon` lists the three hooks.",
-  S83: "Exercised by piping Claude Code's documented PreToolUse input through the wrapper with the same command line plugin/hooks.json registers, one process per call; not yet inside a live Claude Code session (D53).",
+  S87: "Not yet installed into a live Claude Code session from the build machine. `claude plugin validate .` (Claude Code 2.1.337) passed with one warning, a missing listing icon, and `claude --plugin-dir . plugin details colophon` lists the three hooks.",
+  S89: "Exercised by piping Claude Code's documented PreToolUse input through the wrapper with the same command line plugin/hooks.json registers, one process per call; not yet inside a live Claude Code session (D53).",
   S66: "The replay is probed and the document states what the probe checks. The readings of the two sources in docs/outside-cases.md were written by the coding agent; the operator read them on 2026-11-22 and asked for no changes (D40). The checker still cannot tell whether a reading is right (D39).",
   S65: "Found by replaying the Together AI incident shape through the hook (D39). The pattern is a list of known shapes; a credential in an unlisted shape still passes redaction and COL-10.",
   S59: "Every cited requirement resolves at its stated level and every row names a file, section, probe, control or verifier line. The grades were written by the coding agent; the operator read them on 2026-11-22 and asked for no changes (D38). The checker still cannot tell whether a grade is right (D35).",
@@ -34,7 +34,7 @@ const NOTES: Record<string, string> = {
   S60: "Both canonical-form vectors, vendored byte-identical from the standard at commit 54a7bc6. The standard's fourteen evidence-token vectors are a different claim set and are not run (D35).",
   S44: "Exercised by piping the events fixture through the `hook` command one process per call, as Claude Code does; the stdin/stdout contract is from the Claude Code hooks reference (2026-09-16). Not yet exercised inside a live Claude Code session from the build machine, which cannot nest a `claude` process; docs/claude-code.md is the recipe. About half a second per call.",
 };
-/** S-numbers as runs, e.g. "S1–S66, S81–S86": claim ids leave gaps for lanes built in parallel. */
+/** S-numbers as runs, e.g. "S1–S66, S87–S92": claim ids leave gaps for lanes built in parallel. */
 function ranges(ns: number[]): string {
   const sorted = [...new Set(ns)].sort((x, y) => x - y);
   const runs: string[] = [];

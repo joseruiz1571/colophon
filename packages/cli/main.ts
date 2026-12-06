@@ -3,6 +3,7 @@
  * colophon CLI. Every command exits 1 on failure with the error on stderr.
  */
 import { existsSync, mkdirSync, readFileSync, rmSync } from "node:fs";
+import { homedir } from "node:os";
 import { basename, join, resolve } from "node:path";
 import { normalizeAgentcoreDogwood } from "../adapters/agentcore-dogwood/index.ts";
 import { FixtureAwsConfigProvider, normalizeAwsConfig } from "../adapters/aws-config/index.ts";
@@ -16,6 +17,7 @@ import { serveUpstream } from "../gate/upstream.ts";
 import { findingsFromDir, validateFinding, writeFindings, buildFindings } from "../export/finding/index.ts";
 import { runHook, sealSession, settingsSnippet } from "../hook/index.ts";
 import { pluginHook, pluginSeal, pluginStart } from "../plugin/index.ts";
+import { draftDeclaration, readSources, renderDraft, summarize } from "../init/index.ts";
 import { oscalVersionOf, validateOscal } from "../report/oscal.ts";
 import { buildRecord, loadDeclaration, loadRecord, verifyRecordHashes } from "../schema/record.ts";
 import { formatErrors, validateDeclaration } from "../schema/validate.ts";
@@ -67,6 +69,8 @@ function fail(msg: string, code = 1): never {
 
 const USAGE = `colophon — signed session packets for AI agent tool use
 
+  init [--project <dir>] [--user-settings <file> | --no-user-settings] [--owner <who>] [--name <n>] [--out <file>] [--force]
+           (drafts an unsigned Declaration from Claude Code permissions; review it before record build)
   declare validate <file>
   record build <declaration> --out <dir>
   record sign <record> --key <cosign.key> [--password <pw>]
@@ -100,6 +104,25 @@ async function main(argv: string[]): Promise<number> {
 
   if (!cmd || cmd === "help" || flags["help"]) {
     out(USAGE);
+    return 0;
+  }
+
+  if (cmd === "init") {
+    const projectDir = str(flags, "project", false) || ".";
+    const configDir = process.env["CLAUDE_CONFIG_DIR"];
+    const explicitUser = str(flags, "user-settings", false);
+    const userSettings = flags["no-user-settings"] === true ? null : explicitUser || join(configDir || join(homedir(), ".claude"), "settings.json");
+    const userLabel = flags["no-user-settings"] === true ? "user settings (skipped: --no-user-settings)" : explicitUser || (configDir ? "$CLAUDE_CONFIG_DIR/settings.json" : "~/.claude/settings.json");
+    const file = str(flags, "out", false) || "colophon.declaration.yaml";
+    if (existsSync(file) && flags["force"] !== true) fail(`${file}: exists; refusing to overwrite a Declaration someone may have reviewed (use --force)`);
+    const opts = { projectDir, userSettings, userLabel, owner: str(flags, "owner", false) || undefined, name: str(flags, "name", false) || undefined };
+    const draft = draftDeclaration(readSources(opts), opts);
+    mkdirSync(resolve(file, ".."), { recursive: true });
+    await Bun.write(file, renderDraft(draft));
+    out(`${file}: DRAFT Declaration "${draft.name}" from ${draft.ruleCount} permission rule${draft.ruleCount === 1 ? "" : "s"} (unsigned intent; review every line before record build)`);
+    for (const l of summarize(draft)) out(l);
+    if (!draft.owner) out(`  owner is empty: declare validate refuses the draft until you name one (or pass --owner)`);
+    out(`next: edit ${file}, then: colophon declare validate ${file}`);
     return 0;
   }
 

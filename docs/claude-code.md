@@ -20,7 +20,7 @@ The repository is a Claude Code plugin and its own marketplace. In Claude Code:
 - **Every tool call.** The same hook as below decides it against the pinned Record. If the hook cannot run at all (no `bun`, dependencies missing, a crash), the call is refused, not let through.
 - **Session end.** The trace is sealed into a signed, verified packet with a `view.html` beside it. A session whose end was cut short is sealed at the next session start.
 
-Which Declaration: `COLOPHON_DECLARATION` if set, else `.colophon/declaration.yaml` in the project, else a starter (`plugin/declarations/starter.yaml`): reads allowed, writes only under the usual source folders, every Bash command and web fetch asked, MCP tools and WebSearch refused until you declare them. Put your own at `.colophon/declaration.yaml` and the next session signs and binds it.
+Which Declaration: `COLOPHON_DECLARATION` if set, else `.colophon/declaration.yaml` in the project, else a starter (`plugin/declarations/starter.yaml`): reads allowed, writes only under the usual source folders, every Bash command and web fetch asked, MCP tools and WebSearch refused until you declare them. Put your own at `.colophon/declaration.yaml` and the next session signs and binds it. `colophon init --out .colophon/declaration.yaml` drafts one from your Claude Code settings (step 1 below); read the draft first, because the plugin signs whatever it finds there.
 
 Where things are: Claude Code's data folder for the plugin (shown in the session-start message), or `COLOPHON_HOME`, or `~/.colophon`. Inside: `keys/cosign.pub` (hand this to whoever verifies), `projects/<project>/packets/<session>/bundle` and `view.html`, `projects/<project>/packets/latest.json`. To sign with your own key, set `COLOPHON_KEY`, `COLOPHON_PUBKEY` and, if it has one, `COLOPHON_KEY_PASSWORD`. To put packets elsewhere, set `COLOPHON_PACKET_DIR`.
 
@@ -32,7 +32,15 @@ What the plugin's signature means, and what it does not: DECISIONS D51 to D53. T
 
 ## 1. Declare
 
-Copy `packages/fixtures/declarations/claude-coder.yaml` and edit it. The parts that matter for a coding session:
+**Start from your own settings.** `colophon init` drafts a Declaration from the permissions your Claude Code settings already hold (`~/.claude/settings.json`, the project's `.claude/settings.json` and `.claude/settings.local.json`):
+
+```
+bun packages/cli/main.ts init --project . --owner you@example.com --out my-coder.yaml
+```
+
+The draft is unsigned intent, and its first lines say so. Each tool carries a comment naming the rule it came from. Rules a Declaration cannot hold (a Bash command prefix, a single file, a path outside the project, a whole MCP server, a per-path deny) are listed at the end under "Not carried over"; the ones marked `WIDER` are restrictions your settings make and the Record will not. Read it, fix it, then go on to step 2. The mapping rules are D41.
+
+Or write one by hand. Copy `packages/fixtures/declarations/claude-coder.yaml` and edit it. The parts that matter for a coding session:
 
 ```yaml
 tools:

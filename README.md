@@ -105,6 +105,14 @@ bun packages/cli/main.ts seal --session <session_id> --trace-dir out/hook/trace 
 
 Every call binds the Record (hash, signature, lint), decides, appends one chained line to `<trace-dir>/<session_id>.jsonl`, and answers `allow`, `deny`, or `ask` (for `escalate`). Claude tool names are projected onto declared names (`Write` → `fs.write`, `Bash` → `shell.exec`, `WebFetch` → `net.fetch`, `mcp__s__t` → `mcp.s.t`); paths inside the session's working directory become relative so one signed Record holds on any machine; the operator's `defaults.data_class` fills the label Claude Code never sends, recorded as the operator's. The hook rewrites nothing. It fails closed: malformed input, an unverifiable Record, or an OPA failure is a `deny`. The demo's `claude-coder` packet is produced through this path, not a replay. Full recipe and limits: [`docs/claude-code.md`](docs/claude-code.md).
 
+### Start from your own Claude Code settings
+
+```
+bun packages/cli/main.ts init --project . --owner you@example.com --out my-coder.yaml
+```
+
+`colophon init` drafts the Declaration from the permissions already in your Claude Code settings, using the hook's own tool-name mapping. The draft is unsigned intent and says so in its first lines; rules it cannot carry are listed at its end, and the ones the Record will not enforce are marked `WIDER`. Review it before `record build` (D41).
+
 ## What the packet proves, and what it does not
 
 | proves | does not prove |
