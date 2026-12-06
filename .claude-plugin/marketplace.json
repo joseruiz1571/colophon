@@ -1,0 +1,15 @@
+{
+  "name": "colophon",
+  "owner": { "name": "Jose Ruiz" },
+  "metadata": { "description": "Colophon for Claude Code: signed session packets for agent tool use." },
+  "plugins": [
+    {
+      "name": "colophon",
+      "source": "./",
+      "description": "Decide every tool call against a signed Declaration and seal the session into a signed packet when it ends.",
+      "version": "0.1.0",
+      "license": "MIT",
+      "homepage": "https://github.com/joseruiz1571/colophon"
+    }
+  ]
+}

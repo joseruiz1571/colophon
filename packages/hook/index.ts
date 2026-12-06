@@ -149,7 +149,12 @@ export function selftestPathFor(traceDir: string, sessionId: string): string {
   return join(traceDir, `${safeSessionId(sessionId)}.selftest.json`);
 }
 
-export type HookRunOptions = { recordPath: string; pubkeyPath?: string; traceDir: string; policyPath?: string; now?: () => Date };
+/**
+ * `failWith`: a caller that routes the event (the plugin) and could not find a
+ * Record for it hands its error here, so it becomes the same fail-closed deny,
+ * appended to the trace, as any other failure in front of the gate.
+ */
+export type HookRunOptions = { recordPath: string; pubkeyPath?: string; traceDir: string; policyPath?: string; now?: () => Date; failWith?: string };
 
 export type HookRunResult = { output: HookOutput; verdict: Verdict; sessionId: string | null; tracePath: string | null; tool: string };
 
@@ -171,6 +176,7 @@ export function runHook(raw: string, o: HookRunOptions): HookRunResult {
     if (!event || event.hook_event_name !== "PreToolUse" || !sessionId || !str(event.tool_name)) {
       throw new Error("malformed PreToolUse event: need hook_event_name=PreToolUse, session_id, tool_name");
     }
+    if (o.failWith) throw new Error(o.failWith);
     const record: ColophonRecord = bindRecord(o.recordPath, o.pubkeyPath);
     mkdirSync(o.traceDir, { recursive: true });
     const trace = new TraceWriter(tracePath!);
