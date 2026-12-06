@@ -1,0 +1,13 @@
+{
+  "permissions": {
+    "allow": [
+      "Edit(src/**)",
+      "Edit(tests/**)",
+      "Bash(bun test:*)",
+      "WebFetch(domain:docs.acme.example)",
+      "mcp__github__get_issue"
+    ],
+    "ask": ["Bash"],
+    "deny": ["Read(./.env)", "Edit(src/generated/**)", "Bash(curl:*)", "WebFetch(domain:exfil.example)"]
+  }
+}

@@ -1,0 +1,7 @@
+{
+  "permissions": {
+    "allow": ["Read(~/.zshrc)", "mcp__memory"],
+    "deny": ["WebSearch"],
+    "additionalDirectories": ["../shared-lib/"]
+  }
+}
