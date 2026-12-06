@@ -1,0 +1,27 @@
+{
+  "description": "Colophon: every tool call is decided against a signed Declaration (PreToolUse), and the session is sealed into a signed packet when it ends (SessionEnd). SessionStart installs dependencies once, signs the Record, and seals any earlier session left unsealed.",
+  "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          { "type": "command", "command": "sh \"${CLAUDE_PLUGIN_ROOT}/plugin/bin/colophon-plugin.sh\" start \"${CLAUDE_PLUGIN_DATA}\"", "timeout": 120 }
+        ]
+      }
+    ],
+    "PreToolUse": [
+      {
+        "matcher": "",
+        "hooks": [
+          { "type": "command", "command": "sh \"${CLAUDE_PLUGIN_ROOT}/plugin/bin/colophon-plugin.sh\" hook \"${CLAUDE_PLUGIN_DATA}\"", "timeout": 30 }
+        ]
+      }
+    ],
+    "SessionEnd": [
+      {
+        "hooks": [
+          { "type": "command", "command": "sh \"${CLAUDE_PLUGIN_ROOT}/plugin/bin/colophon-plugin.sh\" seal \"${CLAUDE_PLUGIN_DATA}\"", "timeout": 60 }
+        ]
+      }
+    ]
+  }
+}

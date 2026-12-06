@@ -87,6 +87,14 @@ cosign verify-blob --key out/demo/keys/cosign.pub \
 
 Declare it, run it, seal it, hand it to a stranger. Colophon runs as a Claude Code PreToolUse hook: the same `gate.rego` verdict path as the reference gate, one process per tool call.
 
+One install, in Claude Code:
+
+```
+/plugin install colophon --marketplace joseruiz1571/colophon
+```
+
+The plugin signs a Declaration for the project (a narrow starter, or your own at `.colophon/declaration.yaml`), decides every tool call against it, and seals the session into a signed packet when it ends. It needs `bun`, `opa` and `cosign` on the path, and refuses every call if it cannot run. Details: [`docs/claude-code.md`](docs/claude-code.md). By hand:
+
 ```
 bun packages/cli/main.ts record build packages/fixtures/declarations/claude-coder.yaml --out out/hook
 bun packages/cli/main.ts record sign out/hook/claude-coder.record.json --key out/demo/keys/cosign.key --password colophon-demo

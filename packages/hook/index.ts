@@ -154,8 +154,12 @@ export function selftestPathFor(traceDir: string, sessionId: string): string {
  * signature must carry (CI, S80). Without it, and without `pubkeyPath`,
  * `bindRecord` falls back to the COLOPHON_CERT_IDENTITY_REGEXP and
  * COLOPHON_OIDC_ISSUER environment, as before.
+ *
+ * `failWith`: a caller that routes the event (the plugin) and could not find a
+ * Record for it hands its error here, so it becomes the same fail-closed deny,
+ * appended to the trace, as any other failure in front of the gate.
  */
-export type HookRunOptions = { recordPath: string; pubkeyPath?: string; keyless?: KeylessIdentity; traceDir: string; policyPath?: string; now?: () => Date; /** A problem found before the call (an unusable command line): the call is denied with it. */ startupProblem?: string };
+export type HookRunOptions = { recordPath: string; pubkeyPath?: string; keyless?: KeylessIdentity; traceDir: string; policyPath?: string; now?: () => Date; /** A problem found before the call (an unusable command line): the call is denied with it. */ startupProblem?: string; failWith?: string };
 
 export type HookRunResult = { output: HookOutput; verdict: Verdict; sessionId: string | null; tracePath: string | null; tool: string };
 
@@ -177,6 +181,7 @@ export function runHook(raw: string, o: HookRunOptions): HookRunResult {
     if (!event || event.hook_event_name !== "PreToolUse" || !sessionId || !str(event.tool_name)) {
       throw new Error("malformed PreToolUse event: need hook_event_name=PreToolUse, session_id, tool_name");
     }
+    if (o.failWith) throw new Error(o.failWith);
     if (o.startupProblem) throw new Error(`hook misconfigured: ${o.startupProblem}`);
     const record: ColophonRecord = o.keyless ? bindRecord(o.recordPath, o.pubkeyPath, o.keyless) : bindRecord(o.recordPath, o.pubkeyPath);
     mkdirSync(o.traceDir, { recursive: true });

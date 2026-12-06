@@ -16,6 +16,7 @@ import { bindRecord, lintRecord, recordSignaturePath, runGate, type KeylessIdent
 import { serveUpstream } from "../gate/upstream.ts";
 import { findingsFromDir, validateFinding, writeFindings, buildFindings } from "../export/finding/index.ts";
 import { runHook, sealSession, settingsSnippet } from "../hook/index.ts";
+import { pluginHook, pluginSeal, pluginStart } from "../plugin/index.ts";
 import { draftDeclaration, readSources, renderDraft, summarize } from "../init/index.ts";
 import { oscalVersionOf, validateOscal } from "../report/oscal.ts";
 import { buildRecord, loadDeclaration, loadRecord, verifyRecordHashes } from "../schema/record.ts";
@@ -91,6 +92,7 @@ const USAGE = `colophon — signed session packets for AI agent tool use
   seal --session <id> --trace-dir <dir> --record <r> --pubkey <pub> --key <cosign.key> [--password <pw>] --out <dir> [--name <n>]
   seal --session <id> --trace-dir <dir> --record <r> --keyless <identity> --out <dir> [--name <n>]   (CI: ambient OIDC)
   summary <bundle>... (--pubkey <pub> | <identity>) [--out <file.md>] [--title <t>] [--link <url>]   (Markdown for a PR comment)
+  plugin <start|hook|seal>   (the Claude Code plugin's three hooks: event on stdin; state in CLAUDE_PLUGIN_DATA, COLOPHON_HOME or ~/.colophon)
   upstream demo
   agent run --scenario <yaml> --record <r> --pubkey <pub> --out <dir> [--list-tools]
   trace verify <file>
@@ -291,6 +293,28 @@ async function main(argv: string[]): Promise<number> {
     const bad = models.filter((m) => !m.ok).length;
     if (file) out(bad === 0 ? `summary: ${file} (${models.length} verified)` : `summary: ${file} (${bad} of ${models.length} NOT VERIFIED; their content is withheld)`);
     return bad === 0 ? 0 : 1;
+  }
+
+  if (cmd === "plugin") {
+    // Run by plugin/bin/colophon-plugin.sh, which turns any exit that is not a decision into a deny.
+    const raw = await Bun.stdin.text();
+    if (sub === "hook") {
+      const o = pluginHook(raw);
+      out(JSON.stringify(o));
+      process.stderr.write(`colophon-plugin: ${o.hookSpecificOutput.permissionDecision} ${o.hookSpecificOutput.permissionDecisionReason.slice(0, 120)}\n`);
+      return 0;
+    }
+    if (sub === "start") {
+      out(JSON.stringify(pluginStart(raw)));
+      return 0;
+    }
+    if (sub === "seal") {
+      const r = pluginSeal(raw);
+      process.stderr.write(`colophon-plugin: ${r.note}\n`);
+      if (r.sealed) out(`SIGNATURE: ${join(r.sealed.bundle, "manifest.sigstore.json")}`);
+      return 0;
+    }
+    fail("plugin <start|hook|seal>");
   }
 
   if (cmd === "upstream" && sub === "demo") {
