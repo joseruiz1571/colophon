@@ -12,7 +12,15 @@ A Claude Code session where every tool call was decided by your signed Declarati
 
 ## 1. Declare
 
-Copy `packages/fixtures/declarations/claude-coder.yaml` and edit it. The parts that matter for a coding session:
+**Start from your own settings.** `colophon init` drafts a Declaration from the permissions your Claude Code settings already hold (`~/.claude/settings.json`, the project's `.claude/settings.json` and `.claude/settings.local.json`):
+
+```
+bun packages/cli/main.ts init --project . --owner you@example.com --out my-coder.yaml
+```
+
+The draft is unsigned intent, and its first lines say so. Each tool carries a comment naming the rule it came from. Rules a Declaration cannot hold (a Bash command prefix, a single file, a path outside the project, a whole MCP server, a per-path deny) are listed at the end under "Not carried over"; the ones marked `WIDER` are restrictions your settings make and the Record will not. Read it, fix it, then go on to step 2. The mapping rules are D41.
+
+Or write one by hand. Copy `packages/fixtures/declarations/claude-coder.yaml` and edit it. The parts that matter for a coding session:
 
 ```yaml
 tools:
