@@ -4,10 +4,21 @@
  * run; overrides below downgrade claims whose probe passes statically but
  * whose full meaning has not been exercised.
  */
+import { spawnSync } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 
 const ROOT = resolve(import.meta.dir, "..");
+// The tool versions of the machine that writes this file, which is the machine that ran the probes.
+const version = (cmd: string, args: string[], re: RegExp): string => re.exec(spawnSync(cmd, args, { encoding: "utf8" }).stdout ?? "")?.[1] ?? "?";
+const machine = [
+  `Bun ${Bun.version}`,
+  `OPA ${version("opa", ["version"], /^Version: (\S+)/m)}`,
+  `Cosign ${version("cosign", ["version"], /GitVersion:\s+(\S+)/)}`,
+  version("jq", ["--version"], /^(jq-\S+)/).replace("jq-", "jq "),
+  `gitleaks ${version("gitleaks", ["version"], /^(\S+)/)}`,
+  { darwin: "macOS", linux: "Linux" }[process.platform as string] ?? process.platform,
+].join(", ");
 const probes = JSON.parse(readFileSync(resolve(ROOT, "out/probes.json"), "utf8")) as { head: string; ran_at: string; results: { id: string; pass: boolean; ms: number; detail: string }[] };
 const spec = readFileSync(resolve(ROOT, "SPEC.md"), "utf8");
 const claims = new Map<string, string>();
@@ -16,7 +27,16 @@ for (const line of spec.split("\n")) {
   if (m) claims.set(m[1]!, m[2]!);
 }
 const PARTIAL: Record<string, string> = {};
+// Why a probe failed in the run this file is written from, when the cause is the machine and not the code. Cleared on the next run that passes.
+const FAILED: Record<string, string> = {
+  S58: "the machine that ran it could not reach Sigstore's trust root (its network proxy refused tuf-repo-cdn.sigstore.dev), so the release packet was not verified there. CI runs this probe with the network.",
+  A3: "gitleaks was not installed on the machine that ran it, so the tree was not scanned there. CI runs gitleaks 8.30.1 on every pull request.",
+};
 const NOTES: Record<string, string> = {
+  S80: "Offline against tests/fake-cosign-keyless.sh (D43): proves the plumbing, not the cryptography. The real keyless seal is S86's CI run.",
+  S81: "Offline against tests/fake-cosign-keyless.sh (D43). In CI, with real cosign, eight keyless binds took about two seconds (S86's first run).",
+  S82: "The comment body. Values from a packet pass an allow-list before they reach Markdown; a packet that did not verify contributes its bundle name only.",
+  S86: "Statically probed here. The real run passed first time on GitHub: https://github.com/joseruiz1571/colophon/actions/runs/47685389404 (2026-12-06, PR #16): Record and packet signed keyless by the workflow, the fixture's eight verdicts as expected, the packet verified by cosign verify-blob alone with the transparency log checked, and the summary comment posted.",
   S87: "Not yet installed into a live Claude Code session from the build machine. `claude plugin validate .` (Claude Code 2.1.337) passed with one warning, a missing listing icon, and `claude --plugin-dir . plugin details colophon` lists the three hooks.",
   S89: "Exercised by piping Claude Code's documented PreToolUse input through the wrapper with the same command line plugin/hooks.json registers, one process per call; not yet inside a live Claude Code session (D53).",
   S66: "The replay is probed and the document states what the probe checks. The readings of the two sources in docs/outside-cases.md were written by the coding agent; the operator read them on 2026-11-22 and asked for no changes (D40). The checker still cannot tell whether a reading is right (D39).",
@@ -34,33 +54,33 @@ const NOTES: Record<string, string> = {
   S60: "Both canonical-form vectors, vendored byte-identical from the standard at commit 54a7bc6. The standard's fourteen evidence-token vectors are a different claim set and are not run (D35).",
   S44: "Exercised by piping the events fixture through the `hook` command one process per call, as Claude Code does; the stdin/stdout contract is from the Claude Code hooks reference (2026-09-16). Not yet exercised inside a live Claude Code session from the build machine, which cannot nest a `claude` process; docs/claude-code.md is the recipe. About half a second per call.",
 };
-/** S-numbers as runs, e.g. "S1–S66, S87–S92": claim ids leave gaps for lanes built in parallel. */
-function ranges(ns: number[]): string {
-  const sorted = [...new Set(ns)].sort((x, y) => x - y);
-  const runs: string[] = [];
-  for (let i = 0; i < sorted.length; ) {
+// "S1–S67, S80–S92": the claim ids in runs, so a gap in the numbering is not read as claims.
+const spans = (p: string): string => {
+  const n = probes.results.map((r) => new RegExp(`^${p}(\\d+)$`).exec(r.id)?.[1]).filter((x): x is string => x !== undefined).map(Number).sort((a, b) => a - b);
+  const out: string[] = [];
+  for (let i = 0; i < n.length; ) {
     let j = i;
-    while (j + 1 < sorted.length && sorted[j + 1] === sorted[j]! + 1) j++;
-    runs.push(i === j ? `S${sorted[i]}` : `S${sorted[i]}–S${sorted[j]}`);
+    while (j + 1 < n.length && n[j + 1] === n[j]! + 1) j++;
+    out.push(i === j ? `${p}${n[i]}` : `${p}${n[i]}–${p}${n[j]}`);
     i = j + 1;
   }
-  return runs.join(", ");
-}
+  return out.join(", ");
+};
 const short = (s: string) => (s.length > 150 ? s.slice(0, 147) + "…" : s);
 const rows = probes.results.map((r) => {
   const status = !r.pass ? "not-started" : PARTIAL[r.id] ? "partial" : "done";
-  const note = PARTIAL[r.id] ?? NOTES[r.id] ?? (r.pass ? "" : "probe failed in the last run");
+  const note = !r.pass ? `probe failed in the last run${FAILED[r.id] ? `: ${FAILED[r.id]}` : ""}` : PARTIAL[r.id] ?? NOTES[r.id] ?? "";
   return `| ${r.id} | ${short(claims.get(r.id) ?? "")} | ${status} | \`bun tests/probes.ts\` ${r.id} at ${probes.head}, ${(r.ms / 1000).toFixed(1)}s | ${note} |`;
 });
 const done = rows.filter((r) => r.includes("| done |")).length;
 const partial = rows.filter((r) => r.includes("| partial |")).length;
 const out = `# STATUS
 
-Probe run: \`bun tests/probes.ts\` at HEAD \`${probes.head}\`, ${probes.ran_at}, from a fresh \`git clone\` into a temp directory with \`bun install --frozen-lockfile\`. Bun 1.4.4, OPA 1.22.4, Cosign v3.1.4, jq 1.7.1-apple, gitleaks 8.30.1, macOS (CI pins Bun 1.4.0, OPA 1.19.1, Cosign v3.1.3). Results file: \`out/probes.json\` (gitignored; regenerate with the command above). This file is generated from that run and committed afterwards, so the HEAD it cites is the commit immediately before the one that adds it; rerunning the probes at the STATUS commit itself is how a reader confirms nothing moved.
+Probe run: \`bun tests/probes.ts\` at HEAD \`${probes.head}\`, ${probes.ran_at}, from a fresh \`git clone\` into a temp directory with \`bun install --frozen-lockfile\`. ${machine} (CI pins Bun 1.4.0, OPA 1.19.1, Cosign v3.1.3). Results file: \`out/probes.json\` (gitignored; regenerate with the command above). This file is generated from that run and committed afterwards, so the HEAD it cites is the commit immediately before the one that adds it; rerunning the probes at the STATUS commit itself is how a reader confirms nothing moved.
 
 A row is \`done\` only if its probe passed in that run. \`partial\` means the probe passed but the claim's full meaning was not exercised, with the reason stated. \`not-started\` means the probe failed or did not run.
 
-**${done} done · ${partial} partial · ${rows.length - done - partial} not-started** of ${rows.length} claims (${ranges(probes.results.map((r) => Number(/^S(\d+)$/.exec(r.id)?.[1] ?? 0)).filter((n) => n > 0))}, A1–A3). S58 reads the public v0.1.0 release over the network, the one probe that does (SPEC F13, D35, D37).
+**${done} done · ${partial} partial · ${rows.length - done - partial} not-started** of ${rows.length} claims (${spans("S")}, ${spans("A")}). S58 reads the public v0.1.0 release over the network, the one probe that does (SPEC F13, D35, D37).
 
 Not claimed anywhere in this repository: a live CloudWatch/EventBridge collector, an OWASP contribution, in-toto co-authorship, any certification.
 

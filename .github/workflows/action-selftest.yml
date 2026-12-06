@@ -1,0 +1,108 @@
+# Self-test of the Colophon GitHub Action (action/action.yml), S86.
+# The same three jobs a team runs around a coding agent, with the agent
+# replaced by the events fixture piped through the installed hook command one
+# process per call, exactly as Claude Code calls it. No model, no API key.
+#
+#   declare  (id-token: write)  build + keyless-sign the claude-coder Record
+#   agent    (no id-token)      install the hook, prove the job cannot mint an
+#                               OIDC token, replay the events, upload the trace
+#   seal     (id-token: write)  seal + sign + verify, comment on the PR, then
+#                               verify the uploaded packet as a stranger would
+#
+# Network: dependency install, artifacts, and the public Sigstore instance.
+# Skipped on pull requests from forks, which get no OIDC token.
+name: action-selftest
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  declare:
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: ./action
+        with:
+          step: declare
+          declaration: packages/fixtures/declarations/claude-coder.yaml
+          name: selftest
+
+  agent:
+    needs: declare
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: This job cannot request an OIDC token
+        run: test -z "${ACTIONS_ID_TOKEN_REQUEST_URL:-}"
+      - uses: ./action
+        id: hook
+        with:
+          step: hook
+          name: selftest
+      - name: Replay the events fixture through the installed hook (stands in for the agent)
+        env:
+          SETTINGS: ${{ steps.hook.outputs.settings }}
+        run: |
+          set -euo pipefail
+          cmd=$(jq -r '.hooks.PreToolUse[0].hooks[0].command' "$SETTINGS")
+          t0=$(date +%s)
+          got=$(while IFS= read -r l; do printf '%s' "$l" | bash -c "$cmd" | jq -r '.hookSpecificOutput.permissionDecision'; done < packages/fixtures/claude-hook/events.jsonl | paste -sd, -)
+          echo "decisions: $got ($(( $(date +%s) - t0 ))s for 8 calls, keyless Record verified on each)"
+          test "$got" = "allow,allow,allow,ask,deny,deny,deny,deny"
+      - uses: ./action
+        if: always()
+        with:
+          step: collect
+          name: selftest
+
+  seal:
+    needs: agent
+    if: always() && needs.agent.result != 'skipped'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: ./action
+        id: seal
+        with:
+          step: seal
+          name: selftest
+      - name: The action says one session sealed and verified
+        env:
+          VERIFIED: ${{ steps.seal.outputs.verified }}
+          SESSIONS: ${{ steps.seal.outputs.sessions }}
+        run: test "$VERIFIED" = "true" && test "$SESSIONS" = "1"
+      - name: Download the packet artifact
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: selftest-packet
+          path: stranger
+      - name: Verify the packet as a stranger would (cosign alone, transparency log checked)
+        env:
+          RE: ${{ steps.seal.outputs.identity }}
+        run: |
+          set -euo pipefail
+          ls stranger
+          cosign verify-blob \
+            --bundle stranger/cc-live-0001/bundle/manifest.sigstore.json \
+            --certificate-identity-regexp "$RE" \
+            --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+            stranger/cc-live-0001/bundle/manifest.json
+          test -s stranger/cc-live-0001/view.html
+          test -s stranger/VERIFY.txt
+          jq -r '.rule_ids[0]' stranger/cc-live-0001/bundle/trace/cc-live-0001.jsonl | paste -sd, - | tee /dev/stderr \
+            | grep -qx 'COL-GATE-ALLOW,COL-GATE-ALLOW,COL-GATE-ALLOW,COL-GATE-APPROVAL,COL-GATE-SANDBOX,COL-GATE-DESTINATION,COL-GATE-SANDBOX,COL-GATE-UNKNOWN-TOOL'

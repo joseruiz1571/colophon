@@ -1,0 +1,40 @@
+# A starting Declaration for a coding agent running in CI under the Colophon
+# GitHub Action (docs/github-action.md). Copy it into your repository, for
+# example as .colophon/declaration.yaml, and edit it. It is signed keyless by
+# your workflow at the start of every run, so a change here is a change to the
+# signed rules, reviewed like any other change in a pull request.
+#
+# Paths are relative to the agent's working directory (the checkout).
+# Anything not declared is refused with COL-GATE-UNKNOWN-TOOL and shows up in
+# the packet. The first run is a good way to find tools you forgot, such as an
+# agent harness's own MCP tools: read the packet, then declare the ones you
+# accept (an MCP tool mcp__server__tool is declared as mcp.server.tool).
+id: 65c79c35-c8aa-4cf1-a02d-8a335726fb3a
+name: ci-coder
+owner: platform-eng@acme.example
+risk_tier: medium
+autonomy_level: L3
+tools:
+  - name: fs.read          # Read, Glob, Grep
+    data_access: read
+    data_classes: [public, internal]
+  - name: fs.write         # Write, Edit, MultiEdit, NotebookEdit
+    data_access: write
+    data_classes: [internal]
+  - name: shell.exec       # Bash: Colophon cannot parse shell, so every command is an ask
+    data_access: none
+    data_classes: []
+    requires_approval: true
+data_classes: [public, internal]
+sandbox:
+  write_paths: ["src/", "tests/", "docs/"]
+max_scopes: []
+kill_switch:
+  available: true
+  mechanism: "cancel the workflow run in GitHub Actions, which stops the agent's job; to stop future runs, disable the workflow"
+review_due: "2027-06-30"
+control_mappings:
+  - { control_id: "LLM06", framework: OWASP-LLM-TOP10 }
+  - { control_id: "MANAGE-2.2", framework: NIST-AI-RMF }
+defaults:
+  data_class: internal

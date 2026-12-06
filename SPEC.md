@@ -55,7 +55,7 @@ colophon/
     adapters/    colophon-gate, claude-hook (fixture), aws-config (CloudTrail/IAM fixture), agentcore-dogwood (AgentCore+Dogwood AuthorizeAction + APPLICATION_LOGS capture; no AWS SDK)
     hook/        Colophon as a Claude Code PreToolUse hook (`colophon hook`) + session-end `colophon seal`: the gate's verdict path over a second transport
     export/      GRC Eng Club Finding v1 speaker (Decision stream → finding.schema.json; not a collector)
-    view/        `colophon view`: one static, script-free HTML page per packet (verifier output + signed content only)
+    view/        `colophon view`: one static, script-free HTML page per packet (verifier output + signed content only); `colophon summary`: the Markdown PR comment (F18)
     plugin/      `colophon plugin start|hook|seal`: the Claude Code plugin's routing (state folder, keys, Record, session pin, auto-seal)
     init/        `colophon init`: a draft Declaration from Claude Code permission settings (unsigned intent; D41)
     cli/         `colophon` entry point
@@ -65,7 +65,10 @@ colophon/
   tests/         unit tests + probes.ts (runs every probe below from a fresh clone)
   docs/proof-of-control.md   requirement-level crosswalk to the Proof-of-Control Standard (Tier 2, Self-Declared)
   docs/outside-cases.md      the packet read against a published incident and a research design (F15)
-  .github/workflows/ci.yml release.yml
+  docs/github-action.md      Colophon in CI: the action's three jobs, what the auditor does, what the packet does not prove (F18)
+  action/action.yml          composite GitHub Action: declare, hook, collect, seal (F18)
+  examples/github-action/    a workflow and a Declaration to copy (F18)
+  .github/workflows/ci.yml release.yml action-selftest.yml
 ```
 
 ## 4. Claims and probes
@@ -236,6 +239,24 @@ Not claimed: that the plugin was exercised inside a live Claude Code session fro
 | S91 | SessionEnd seals the session's trace into a packet under the state folder (`projects/<project>/packets/<session>/bundle`) that `bundle verify` and `cosign verify-blob` with only the public key both accept, writes a `view.html` that does not say NOT VERIFIED, a `sealed.json` marker with the trace head it covers, and `latest.json`; no file in the bundle names the state folder's absolute path; a session with no tool calls seals nothing and says so. | `bun test tests/plugin.test.ts -t S91 2>&1 \| tail -5` | 0 fail; ≥ 1 pass |
 | S92 | A session whose SessionEnd did not seal (cut short, crashed) is sealed by the next SessionStart once its trace has been idle 10 minutes; a session still being written is left alone; a sealed session is not sealed again unless its trace grew (a resumed session), in which case the new packet covers the whole trace. | `bun test tests/plugin.test.ts -t S92 2>&1 \| tail -5` | 0 fail; ≥ 1 pass |
 
+### F18 · GitHub Action
+
+[`action/action.yml`](action/action.yml) puts the loop in CI: a coding agent runs on a pull request, every tool call that reaches Claude Code's hook is decided against a Record signed keyless by the workflow, and the run leaves a keyless-signed packet on the pull request as an artifact and a comment. Three jobs, so the job that runs the agent never holds the token that signs (D41). [`docs/github-action.md`](docs/github-action.md) is the guide; [`examples/github-action/`](examples/github-action/) is a workflow and a Declaration to copy.
+
+Keyless signing needs an OIDC token and the public Sigstore instance, which a fresh clone does not have. S80 to S82 run the keyless code paths offline against `tests/fake-cosign-keyless.sh`, a stand-in that refuses a key, a transparency-log bypass, a wrong identity or an altered blob: they prove the plumbing, not the cryptography. S86 is the real run, in CI.
+
+Not claimed: that the packet covers calls outside the hook, that the trace is protected before the seal job signs it, or anything for a pull request from a fork, which gets no OIDC token. The guide states each.
+
+| # | Claim | Probe | Pass |
+|---|---|---|---|
+| S80 | `colophon seal --keyless` signs a packet with the ambient identity and verifies it against the named one before printing `SIGNATURE:`: no call passes a key or skips the transparency log, the packet verifies against the workflow's identity and not another's, all nine controls hold on the fixture session, and the CLI refuses a keyless seal with no identity, with a key as well, or against a Record another workflow signed. | `bun test tests/action.test.ts -t S80 2>&1 \| tail -5` | 0 fail; ≥ 2 pass |
+| S81 | The hook binds a keyless Record against the named certificate identity and issuer. The fixture session decides `allow,allow,allow,ask,deny,deny,deny,deny` as it does with a key; a Record signed by another workflow, or an identity given by half, is a deny on every call; and the settings command `hook settings` writes carries the identity regexp through the shell word for word. | `bun test tests/action.test.ts -t S81 2>&1 \| tail -5` | 0 fail; ≥ 3 pass |
+| S82 | `colophon summary` (the PR comment body) shows only verified packets: a verified one is tallied by effect, rule and tool; a tampered one is listed NOT VERIFIED with none of its content and the command exits 1; the proves / does-not-prove block appears only when something verified; and tool names, rule ids and links from a packet cannot become a link, a mention, an HTML tag, a new line or a table cell. | `bun test tests/action.test.ts -t S82 2>&1 \| tail -5` | 0 fail; ≥ 2 pass |
+| S83 | The action is a composite with four steps (`declare`, `hook`, `collect`, `seal`); every third-party action it uses is pinned to a commit SHA; no `run:` script expands an input or expression directly (inputs reach scripts through `env`); Bun, OPA and Cosign are the versions `ci.yml` pins; and nothing passes `--insecure-ignore-tlog`. | `bun tests/action-shape.ts` | `failed: 0` |
+| S84 | The example workflow gives `id-token: write` to the `declare` and `seal` jobs only, passes the `hook` step's settings to the agent, runs `collect` under `always()`, and signs the Declaration from the pull request's base commit. | `bun tests/action-shape.ts \| grep -E '^example-'` | `example-agent-id-token: none`; every other `example-` line present |
+| S85 | `docs/github-action.md` states what the packet does not prove: calls outside the hook are not seen, the trace is not signed until sealed, pull requests from forks get no packet, and custody is provable where judgment is not. | `grep -c 'Calls outside the hook are not seen' docs/github-action.md; grep -c 'The trace is not signed until sealed' docs/github-action.md; grep -c 'Pull requests from forks get no packet' docs/github-action.md; grep -c 'Custody is provable. Judgment is not.' docs/github-action.md` | each count ≥ 1 |
+| S86 | `.github/workflows/action-selftest.yml` runs `./action` in three jobs on every pull request from this repository: it asserts the agent job has no OIDC token, replays the hook fixture through the installed settings and asserts the verdicts, requires `verified=true` for one session, and verifies the packet with `cosign verify-blob` alone against the workflow identity with the transparency log checked. Statically probed here; the run is on GitHub. | `bun tests/action-shape.ts \| grep -E '^selftest-'` | `selftest-agent-id-token: none`; `selftest-asserts-no-oidc: yes`; `selftest-stranger-verify: tlog checked`; `selftest-decisions: asserted` |
+
 ### F9 · Club Finding export
 
 | # | Claim | Probe | Pass |
@@ -247,7 +268,7 @@ Not claimed: that the plugin was exercised inside a live Claude Code session fro
 | # | Claim | Probe | Pass |
 |---|---|---|---|
 | S33 | README states the one-sentence product, the design rule, a proves / does-not-prove table, exactly the two commands, and points at STATUS.md. | `grep -c 'Custody is provable. Judgment is not.' README.md; grep -c 'bun install && bun run demo' README.md; grep -c 'bundle verify' README.md; grep -c 'STATUS.md' README.md` | all ≥ 1 |
-| S34 | STATUS.md has one row per probed claim S1–S67, S87–S92 and A1–A3; every `done` row names the probe run and the session date. | `grep -cE '^\| (S[0-9]+\|A[0-9]+) ' STATUS.md` | `76` |
+| S34 | STATUS.md has one row per probed claim S1–S67, S80–S92 and A1–A3; every `done` row names the probe run and the session date. | `grep -cE '^\| (S[0-9]+\|A[0-9]+) ' STATUS.md` | `83` |
 | S35 | DECISIONS.md records only decisions made in this repo, each with a rationale; it contains no operator brief. | `grep -ci 'operator brief' DECISIONS.md; grep -c '^### ' DECISIONS.md` | `0`; ≥ 8 |
 | S36 | `bun test` passes and `bun run typecheck` exits 0. | `bun test 2>&1 \| tail -3; bun run typecheck` | 0 fail; exit 0 |
 | S37 | `.github/workflows/ci.yml` pins Bun and Cosign 3.x, runs `bun install --frozen-lockfile`, typecheck, `bun test`, `opa test`, `bun run demo`, `bun tests/probes.ts`, asserts a `*.sigstore.json` exists, and runs `bundle verify`; signing in CI is keyless with a pinned certificate identity and issuer. | `grep -E 'cosign-installer\|cosign-release\|bun-version\|frozen-lockfile\|opa test\|bun run demo\|probes.ts\|sigstore.json\|bundle verify\|certificate-identity' .github/workflows/ci.yml \| wc -l` | ≥ 9 |

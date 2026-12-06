@@ -113,6 +113,10 @@ bun packages/cli/main.ts init --project . --owner you@example.com --out my-coder
 
 `colophon init` drafts the Declaration from the permissions already in your Claude Code settings, using the hook's own tool-name mapping. The draft is unsigned intent and says so in its first lines; rules it cannot carry are listed at its end, and the ones the Record will not enforce are marked `WIDER`. Review it before `record build` (D41).
 
+## Colophon in CI (GitHub Action)
+
+A coding agent running on a pull request can leave a packet on that pull request. [`action/`](action/action.yml) is a composite action in four steps over three jobs: `declare` signs the Record keyless as your workflow, `hook` installs the hook for the agent's job (which never holds the signing token), `collect` uploads the trace, and `seal` signs and verifies the packet, uploads it as an artifact with a `view.html` and the `cosign` commands, and posts one comment summarizing what verified. Copy [`examples/github-action/colophon-agent.yml`](examples/github-action/colophon-agent.yml). The guide, and what a CI packet does not prove (calls outside the hook, the trace before sealing, forks), is [`docs/github-action.md`](docs/github-action.md).
+
 ## What the packet proves, and what it does not
 
 | proves | does not prove |

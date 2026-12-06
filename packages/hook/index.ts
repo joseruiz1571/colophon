@@ -19,7 +19,7 @@ import { basename, isAbsolute, join, relative, resolve } from "node:path";
 import { buildPacket, type PacketOutput, type Signer } from "../cli/packet.ts";
 import { decideBound, failClosedDeny, selfTest, type Verdict } from "../gate/eval.ts";
 import { canonicalPath } from "../gate/paths.ts";
-import { bindRecord, recordSignaturePath } from "../gate/server.ts";
+import { bindRecord, recordSignaturePath, type KeylessIdentity } from "../gate/server.ts";
 import { argsSha256, bindingReasons, redactArgs, type Effect, type Reason } from "../normalize/decision.ts";
 import { canonicalSha256 } from "../schema/canonical.ts";
 import type { ColophonRecord, Declaration } from "../schema/record.ts";
@@ -150,11 +150,16 @@ export function selftestPathFor(traceDir: string, sessionId: string): string {
 }
 
 /**
+ * `keyless` names the certificate identity and issuer the Record's keyless
+ * signature must carry (CI, S80). Without it, and without `pubkeyPath`,
+ * `bindRecord` falls back to the COLOPHON_CERT_IDENTITY_REGEXP and
+ * COLOPHON_OIDC_ISSUER environment, as before.
+ *
  * `failWith`: a caller that routes the event (the plugin) and could not find a
  * Record for it hands its error here, so it becomes the same fail-closed deny,
  * appended to the trace, as any other failure in front of the gate.
  */
-export type HookRunOptions = { recordPath: string; pubkeyPath?: string; traceDir: string; policyPath?: string; now?: () => Date; failWith?: string };
+export type HookRunOptions = { recordPath: string; pubkeyPath?: string; keyless?: KeylessIdentity; traceDir: string; policyPath?: string; now?: () => Date; /** A problem found before the call (an unusable command line): the call is denied with it. */ startupProblem?: string; failWith?: string };
 
 export type HookRunResult = { output: HookOutput; verdict: Verdict; sessionId: string | null; tracePath: string | null; tool: string };
 
@@ -177,7 +182,8 @@ export function runHook(raw: string, o: HookRunOptions): HookRunResult {
       throw new Error("malformed PreToolUse event: need hook_event_name=PreToolUse, session_id, tool_name");
     }
     if (o.failWith) throw new Error(o.failWith);
-    const record: ColophonRecord = bindRecord(o.recordPath, o.pubkeyPath);
+    if (o.startupProblem) throw new Error(`hook misconfigured: ${o.startupProblem}`);
+    const record: ColophonRecord = o.keyless ? bindRecord(o.recordPath, o.pubkeyPath, o.keyless) : bindRecord(o.recordPath, o.pubkeyPath);
     mkdirSync(o.traceDir, { recursive: true });
     const trace = new TraceWriter(tracePath!);
     if (trace.length === 0) {
@@ -232,13 +238,13 @@ export function runHook(raw: string, o: HookRunOptions): HookRunResult {
   }
 }
 
-export type SealOptions = { sessionId: string; traceDir: string; recordPath: string; pubkeyPath?: string; outRoot: string; signer: Signer; name?: string };
+export type SealOptions = { sessionId: string; traceDir: string; recordPath: string; pubkeyPath?: string; keyless?: KeylessIdentity; outRoot: string; signer: Signer; name?: string };
 
 /** Session end: the hook's trace → assessed, signed, verified packet. Throws on any failure; prints nothing. */
 export function sealSession(o: SealOptions): PacketOutput {
   const tracePath = tracePathFor(o.traceDir, o.sessionId);
   if (!existsSync(tracePath)) throw new Error(`no trace for session ${o.sessionId} under ${o.traceDir} (${basename(tracePath)} missing)`);
-  const record = bindRecord(o.recordPath, o.pubkeyPath);
+  const record = o.keyless ? bindRecord(o.recordPath, o.pubkeyPath, o.keyless) : bindRecord(o.recordPath, o.pubkeyPath);
   const decisions = readTrace(tracePath);
   const counts = { allow: 0, deny: 0, escalate: 0 };
   for (const d of decisions) counts[d.effect]++;
@@ -261,8 +267,22 @@ export function sealSession(o: SealOptions): PacketOutput {
   });
 }
 
-/** The `.claude/settings.json` fragment a human pastes. Machine paths are absolute on purpose: this is config, not a packet. */
-export function settingsSnippet(o: { cli: string; recordPath: string; pubkeyPath: string; traceDir: string }): Record<string, unknown> {
-  const command = ["bun", resolve(o.cli), "hook", "--record", resolve(o.recordPath), "--pubkey", resolve(o.pubkeyPath), "--trace-dir", resolve(o.traceDir)].join(" ");
+/** POSIX single-quoting, only where a word needs it, so plain paths print exactly as before (S47). */
+export function shellWord(w: string): string {
+  return /^[A-Za-z0-9_@%+=:,./-]+$/.test(w) ? w : `'${w.replace(/'/g, `'\\''`)}'`;
+}
+
+/**
+ * The `.claude/settings.json` fragment a human pastes. Machine paths are
+ * absolute on purpose: this is config, not a packet. Give `pubkeyPath` for a
+ * key-signed Record, or `keyless` for one signed keyless in CI (S80); the
+ * identity is written into the command, so the hook does not depend on what
+ * environment Claude Code passes it. `bun` pins the runtime by absolute path
+ * where another tool may put a different Bun first on PATH (CI).
+ */
+export function settingsSnippet(o: { cli: string; recordPath: string; pubkeyPath?: string; keyless?: KeylessIdentity; traceDir: string; bun?: string }): Record<string, unknown> {
+  const material = o.keyless ? ["--certificate-identity-regexp", o.keyless.certIdentityRegexp, "--oidc-issuer", o.keyless.oidcIssuer] : o.pubkeyPath ? ["--pubkey", resolve(o.pubkeyPath)] : [];
+  if (material.length === 0) throw new Error("hook settings needs --pubkey or a keyless identity (--certificate-identity-regexp and --oidc-issuer)");
+  const command = [o.bun ?? "bun", resolve(o.cli), "hook", "--record", resolve(o.recordPath), ...material, "--trace-dir", resolve(o.traceDir)].map(shellWord).join(" ");
   return { hooks: { PreToolUse: [{ matcher: "", hooks: [{ type: "command", command, timeout: 30 }] }] } };
 }
