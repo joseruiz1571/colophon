@@ -1,6 +1,6 @@
 {
   "name": "colophon",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Assessment and attestation layer for AI agent tool use: a signed session packet a stranger can verify.",
   "license": "MIT",
   "private": true,

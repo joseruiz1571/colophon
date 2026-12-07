@@ -29,7 +29,7 @@ jobs:
           # request under review cannot loosen its own rules. Use the head
           # instead only if you want a PR to be able to change them.
           ref: ${{ github.event.pull_request.base.sha }}
-      - uses: joseruiz1571/colophon/action@main   # pin to a commit SHA when you adopt it
+      - uses: joseruiz1571/colophon/action@v0.2.0   # or pin the tag's commit SHA
         with:
           step: declare
           declaration: .colophon/declaration.yaml
@@ -43,7 +43,7 @@ jobs:
       # no id-token here
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-      - uses: joseruiz1571/colophon/action@main
+      - uses: joseruiz1571/colophon/action@v0.2.0
         id: colophon
         with:
           step: hook
@@ -59,7 +59,7 @@ jobs:
           prompt: |
             Run the test suite. If a test fails, fix the code under src/ and
             explain the fix in a comment on this pull request.
-      - uses: joseruiz1571/colophon/action@main
+      - uses: joseruiz1571/colophon/action@v0.2.0
         if: always()           # upload the trace even when the agent fails
         with:
           step: collect
@@ -73,6 +73,6 @@ jobs:
       id-token: write          # keyless signing of the packet
       pull-requests: write     # the summary comment
     steps:
-      - uses: joseruiz1571/colophon/action@main
+      - uses: joseruiz1571/colophon/action@v0.2.0
         with:
           step: seal

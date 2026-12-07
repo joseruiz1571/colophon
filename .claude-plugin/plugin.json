@@ -1,6 +1,6 @@
 {
   "name": "colophon",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "A signed, verifiable record of what a Claude Code session was allowed to do, what it tried, and what was refused. Every tool call is decided against a signed Declaration; the session is sealed into a Cosign-signed packet when it ends.",
   "author": { "name": "Jose Ruiz" },
   "homepage": "https://github.com/joseruiz1571/colophon",

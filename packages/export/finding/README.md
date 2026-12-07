@@ -24,7 +24,7 @@ One Finding = one **resource** + one or more **evaluations**.
 - `resource.id` is the Colophon `session_id`.
 - PEP source (`agentcore-dogwood`, `colophon-gate`, `claude-hook`, `aws-config`) is `resource.pep_source` / `tags.pep` (resource `additionalProperties` is allowed) and `metadata.pep_source`.
 - `source` is the club connector id: `colophon` for the reference gate, `colophon-agentcore-dogwood` (etc.) for foreign PEPs.
-- `source_version` is this package version (`0.1.0`).
+- `source_version` is this package version, read from `package.json`.
 
 ## Evaluations
 

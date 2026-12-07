@@ -230,7 +230,7 @@ export function renderView(m: ViewModel): string {
   const failed = m.ok
     ? ""
     : `<section><h2>What the verifier reported</h2><ul class="fail">${m.failures.map((f) => `<li>${esc(f)}</li>`).join("")}</ul>${m.lines.length ? `<p class="note">Other lines the verifier printed. They describe files this run could not vouch for:</p><ul class="passed">${m.lines.map((l) => `<li>${esc(l)}</li>`).join("")}</ul>` : ""}<p>A packet that does not verify is not evidence of anything. This page shows none of its decisions or findings.</p></section>`;
-  const disclaimer = `<footer><p><b>This page is a rendering, not evidence.</b> Anyone can edit an HTML file. To check it, run the command below against your own copy of the bundle${p ? ` and compare the manifest root (${esc(short(p.rootSha256))})` : ""}.</p><pre>${esc(m.verifyCommand)}</pre><p class="note">Custody is provable. Judgment is not.</p></footer>`;
+  const disclaimer = `<footer><p><b>This page is a rendering, not evidence.</b> Anyone can edit an HTML file. To check it, run the command below against your own copy of the bundle${p ? ` and compare the manifest root (${esc(short(p.rootSha256))})` : ""}.</p><pre>${esc(m.verifyCommand)}</pre><p class="note">In a clone of the Colophon repository, <code>colophon</code> is <code>bun packages/cli/main.ts</code>. The packet's own <code>report/narrative.md</code> also gives a command that needs cosign alone.</p><p class="note">Custody is provable. Judgment is not.</p></footer>`;
   return `<!doctype html>
 <html lang="en">
 <head>

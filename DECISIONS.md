@@ -184,7 +184,7 @@ The Declaration comes from the pull request's base commit in the example, so a p
 
 "Attached to the PR" means an artifact plus one comment. The artifact holds the signed bundle, a `view.html` per session, and `VERIFY.txt` with the exact `cosign verify-blob` commands. The comment is the new `colophon summary`: counts by effect, rule and tool, the controls, the manifest root, and the proves / does-not-prove block. It renders only packets that verified, shows nothing from one that did not, and passes every value from a packet through an allow-list so a tool name cannot become a link, a mention or HTML. One comment per `name`, updated in place, so reruns do not pile up. Committing the packet to the branch was rejected: it would put the agent's run into the code under review and need `contents: write` in the seal job.
 
-The example pins the action at `@main` because there is no tagged release of it; the comment says to pin a SHA. Third-party actions inside the action are pinned to SHAs, and Bun, OPA and Cosign to the versions `ci.yml` uses. Nothing is published to the Marketplace.
+The example pins the action at `@main` because there is no tagged release of it; the comment says to pin a SHA (pinned to the tag since: D57). Third-party actions inside the action are pinned to SHAs, and Bun, OPA and Cosign to the versions `ci.yml` uses. Nothing is published to the Marketplace.
 
 How it is checked. A fresh clone has no OIDC token and the probes take no network beyond `bun install`, so S80–S82 run the keyless paths against `tests/fake-cosign-keyless.sh`, which refuses a key, a transparency-log bypass, a wrong identity or an altered blob. That proves the plumbing, not the cryptography. `action-selftest.yml` is the real run on every pull request from this repository: it uses `./action` in three jobs and verifies the packet with `cosign verify-blob` alone. Its result is recorded in STATUS against S86 once it has run.
 
@@ -237,7 +237,7 @@ D53 left a limit: the plugin had not been run inside a live Claude Code session 
 
 What the run does not show. It was one session on one machine under the starter Declaration. The state folder was not behind a symlink, so D54 was not exercised live. The CLI form of the install command was used, not the slash form. The session was ended by interrupt, not by `/exit`.
 
-A gap it found, left open. The narrative's first verify command is `bun packages/cli/main.ts bundle verify projects/…`. In a plugin packet the bundle path is relative to the state folder and the CLI path is relative to a clone of this repository, so no single directory runs it as written. The page's last line names a `colophon` command that nothing installs. The `cosign` line beside it runs as written from the state folder. What the command should say for a plugin user is the builder's call and is not decided here.
+A gap it found, left open. The narrative's first verify command is `bun packages/cli/main.ts bundle verify projects/…`. In a plugin packet the bundle path is relative to the state folder and the CLI path is relative to a clone of this repository, so no single directory runs it as written. The page's last line names a `colophon` command that nothing installs. The `cosign` line beside it runs as written from the state folder. What the command should say for a plugin user is the builder's call and is not decided here (decided since: D58).
 
 Author field says who typed (Claude Code, which also drove the session at the operator's request); the Bash approval was answered at the keyboard, not by the agent.
 
@@ -247,3 +247,25 @@ D33a left a limit: the recipe for the redacted statement hashes was reasoned fro
 Stated limits. The originals hold the account id and the principal's real name and stay out of this repository, so a stranger cannot repeat the run. This entry is the operator's record that it was done, not evidence in a packet. The check found the principal as the one span where the masked original and the staged file still differed, so what it shows is that the two substitutions D33 names are enough.
 
 Author field says who typed (Claude Code, at the operator's request); whether this closes the D33a limit is the builder's to say.
+
+### D57 · What the number 0.2.0 covers
+v0.1.0 (2026-11-20) was the first tagged release. Since then the tree gained `colophon init` (D41), the Claude Code plugin (D51 to D53) and the GitHub Action (D43), each made so that someone other than the operator can use Colophon. That is new function and nothing a v0.1.0 user relied on was removed, so the software version moves to 0.2.0 in `package.json` and in the plugin and marketplace manifests.
+
+The format versions do not move. `record_version`, `manifest_version`, `trace_head_version`, `catalog_version` and the plugin's `pin_version` stay `0.1.0`, because no field of those formats changed. A packet therefore says `0.1.0` in several places under 0.2.0 software, and that is correct. The packet attached to the v0.1.0 release verifies with this code (`bundle verify` with the release identity, run on 2026-12-06). Two values that name the software now follow `package.json`: the finding export's `source_version` (it already did) and the `generator` prop in the OSCAL assessment results (it was a literal).
+
+The Action example pins `@v0.2.0`, which D43 could not do while no tag carried the action. A tag can be moved; the guide says to pin the commit when that matters.
+
+Stated limits. `CHANGELOG.md` starts at this release and gives v0.1.0 one line. The gap D55 named in a plugin packet's verify command is closed before the tag (D58).
+
+Author field says who typed (Claude Code, asked by the operator to prepare the release); the version number and the choice to leave the formats at 0.1.0 are the builder's to accept.
+
+### D58 · A packet's verify command runs where the packet was built (S91)
+D55 found that a plugin packet's first verify command could not be run. The narrative printed `bun packages/cli/main.ts bundle verify projects/…`: the bundle path is relative to the plugin's state folder, the CLI path to a clone of this repository, and no directory holds both. The cause was one assumption in `verifyCommandFor`, that every packet is built from inside a checkout. The demo and the CLI by hand are. The plugin is not, and neither is a workflow that runs the Action from another repository. On 2026-12-06 the operator chose the fix: cosign first, and the CLI line says it runs from a clone.
+
+So the function now asks whether the working directory is this checkout. If it is, the text is what it was, byte for byte, and the demo packets do not change. If it is not, the first command is `cosign verify-blob`, which needs nothing but cosign and runs as written from the folder the paths start at, and the CLI command follows under a comment that says to run it from a clone of the repository with the same paths. A keyless packet built outside a checkout gains a cosign line it did not have, with the identity and issuer and the transparency log checked, the form `release.yml` already uses. The page (`colophon view`) keeps its last line and adds one sentence saying what `colophon` is in a clone, and that the narrative has a command needing cosign alone.
+
+The check. The second S91 test takes the first command out of the sealed packet's narrative and runs it, unchanged, from the state folder. It fails without this change.
+
+Stated limits. The paths are still relative to the state folder (D51), so the commands run as written on the machine that sealed the packet. Someone handed only the bundle and the public key gives their own two paths. Nothing installs a `colophon` command; the page now says so in effect, by naming what it stands for. Packets sealed before this change keep the old text and still verify.
+
+Author field says who typed (Claude Code); the shape of the fix is the operator's choice between the options put to him, and the wording of the two comments is the builder's to accept.

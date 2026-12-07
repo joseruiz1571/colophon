@@ -50,7 +50,7 @@ check("no-tlog-bypass", verifyRuns.filter((r) => r.includes("insecure-ignore-tlo
 // S84 · the example workflow, and S86 · the self-test: the agent's job may not request the signing token.
 function jobShape(name: string, wf: Record<string, any>): void {
   const jobs = allJobs(wf);
-  const stepOf = (j: { steps: Step[] }) => j.steps.find((s) => (s.uses?.endsWith("/action@main") || s.uses === "./action") && ["declare", "hook", "collect", "seal"].includes(s.with?.["step"] ?? ""))?.with?.["step"];
+  const stepOf = (j: { steps: Step[] }) => j.steps.find((s) => (/\/action@(main|v\d+\.\d+\.\d+)$/.test(s.uses ?? "") || s.uses === "./action") && ["declare", "hook", "collect", "seal"].includes(s.with?.["step"] ?? ""))?.with?.["step"];
   const byStep = (m: string) => jobs.filter(([, j]) => j.steps.some((s) => s.with?.["step"] === m));
   const idToken = (m: string) => byStep(m).map(([, j]) => j.permissions?.["id-token"] ?? "none");
   check(`${name}-declare-id-token`, idToken("declare").join(","), idToken("declare").join(",") === "write");
