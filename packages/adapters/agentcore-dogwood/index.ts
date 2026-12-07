@@ -25,14 +25,8 @@
  * evidence, not AgentCore/Dogwood.
  */
 import { existsSync, readFileSync } from "node:fs";
-import { relative } from "node:path";
+import { packetPath as portable } from "../../gate/paths.ts";
 import { argsSha256, redactArgs, redactString, type DecisionDraft, type Effect, type Reason } from "../../normalize/decision.ts";
-
-/** A packet is portable evidence: paths inside it are relative to the directory it was built from, never the build machine's absolute path. */
-function portable(p: string): string {
-  const r = relative(process.cwd(), p);
-  return r.length > 0 && !r.startsWith("..") ? r : p;
-}
 
 export const SOURCE = "agentcore-dogwood";
 

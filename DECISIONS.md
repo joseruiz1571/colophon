@@ -222,3 +222,12 @@ Dependencies are installed by SessionStart (`bun install --frozen-lockfile`, the
 Stated limits. A PreToolUse hook that Claude Code times out is Claude Code's to handle, and the plugin cannot make that a deny; calls measure about half a second (F10). A user who disables the plugin, or sets `disableAllHooks`, gets no record of what followed, and the packet cannot show the gap (F10's limit, unchanged). The plugin was not run inside a live Claude Code session from the build machine; the tests pipe the documented hook input through the same command line `hooks.json` runs.
 
 Author field says who typed (Claude Code); the fail-closed wrapper and the catch-up rule are the builder's.
+
+### D54 · A packet path is compared against the real working directory (S91)
+S91 says no file in a plugin packet names the state folder's absolute path. The plugin seals with the state folder as its working directory and writes paths relative to it. On macOS that failed: `process.cwd()` reports the real directory (`/private/var/…`) while the state folder was handed in through a link (`/var/…`), so the bundle and key paths compared as outside the working directory and the narrative's "How to verify" block kept them absolute. The evidence file that stores the narrative carried them too. A linked home folder or a linked plugin data folder would do the same. CI did not see it because a Linux temp folder is not a link. Found on 2026-12-06, when `bun test` failed S91 on the operator's Mac at `35a9475` while CI passed the same commit.
+
+The fix resolves both sides through symlinks before comparing (`packetPath` in `packages/gate/paths.ts`, built on S61's `realpathLoose`). The three copies of the old comparison, in the packet builder and in the claude-hook and agentcore-dogwood adapters, now share it. A second S91 test hands the plugin a state folder through a link the test makes itself, so the check no longer depends on what the machine's temp folder happens to be.
+
+Stated limits. A path that really is outside the working directory is still written as given; that is unchanged. A packet sealed before this change through a linked state folder names that folder in `report/narrative.md` and in one evidence file; it still verifies, and nothing rewrites it.
+
+Author field says who typed (Claude Code, asked by the operator to find out why the test failed on his machine); the shape of the fix is the builder's until he reviews it.
