@@ -4,7 +4,7 @@
 
 **In plain words.** A colophon is the statement at the back of a book that records who made it, where, and how. This is that statement for AI agents: a signed, machine-readable record of what an agent was allowed to do, what it tried to do, what it was refused, and the evidence behind each of those facts. The record is the product. Colophon ships a reference gate, but the enforcing can be done by any policy enforcement point, and Colophon does not judge whether the policy was the right one. It turns those decisions into evidence a stranger can check.
 
-**What it has shown so far.** v0.1.0 is released with a signed release packet. From a fresh clone, the demo signs and verifies seven packets offline, and all 69 claims in the [status table](STATUS.md) pass their probes. Still open: a packet produced by someone other than me.
+**What it has shown so far.** v0.1.0 is released with a signed release packet. From a fresh clone, the demo signs and verifies seven packets offline, and all 83 claims in the [status table](STATUS.md) pass their probes. Still open: a packet produced by someone other than me.
 
 **Colophon emits a signed session packet: operator Declaration → signed Record → Decisions from a policy enforcement point (the reference MCP gate or a foreign adapter) → hash-chained Trace → content-addressed Evidence → control findings as OSCAL Assessment Results → Sigstore/Cosign-signed bundle a stranger can verify with only the directory and a public key.**
 
@@ -202,7 +202,7 @@ Two outside cases are read against the packet in [`docs/outside-cases.md`](docs/
 
 ## How this was built
 
-Spec-first, agent-built, operator-graded. `SPEC.md` was written before the code, with a shell probe per claim. Coding agents (Cursor) wrote most of the implementation against it; eight of the commits carry that author. The operator ran the fresh-clone probe suite as the grade, commissioned an independent second look that found real bugs (D18–D23), and recorded every judgment call in `DECISIONS.md` with who made it. A later round applied three outside evaluations (D28–D31). That is the Colophon method applied to Colophon: the author field says who typed, the decisions file says who decided, the probe says whether it is true.
+Spec-first, agent-built, operator-graded. `SPEC.md` was written before the code, with a shell probe per claim. Coding agents (Cursor) wrote most of the implementation against it; eight of the commits carry that author. Claude Code wrote the later work the same way: the Proof-of-Control crosswalk, `colophon init`, the Claude Code plugin and the GitHub Action, and those commits carry its name. The operator ran the fresh-clone probe suite as the grade, commissioned an independent second look that found real bugs (D18–D23), and recorded every judgment call in `DECISIONS.md` with who made it. A later round applied three outside evaluations (D28–D31). That is the Colophon method applied to Colophon: the author field says who typed, the decisions file says who decided, the probe says whether it is true.
 
 ## Adapters
 
