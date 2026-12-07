@@ -80,7 +80,7 @@ Probe run: \`bun tests/probes.ts\` at HEAD \`${probes.head}\`, ${probes.ran_at},
 
 A row is \`done\` only if its probe passed in that run. \`partial\` means the probe passed but the claim's full meaning was not exercised, with the reason stated. \`not-started\` means the probe failed or did not run.
 
-**${done} done · ${partial} partial · ${rows.length - done - partial} not-started** of ${rows.length} claims (${spans("S")}, ${spans("A")}). S58 reads the public v0.1.0 release over the network, the one probe that does (SPEC F13, D35, D37).
+**${done} done · ${partial} partial · ${rows.length - done - partial} not-started** of ${rows.length} claims (${spans("S")}, ${spans("A")}). S58 reads the latest public release over the network, the one probe that does (SPEC F13, D35, D37).
 
 Not claimed anywhere in this repository: a live CloudWatch/EventBridge collector, an OWASP contribution, in-toto co-authorship, any certification.
 
