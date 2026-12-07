@@ -237,7 +237,7 @@ D53 left a limit: the plugin had not been run inside a live Claude Code session 
 
 What the run does not show. It was one session on one machine under the starter Declaration. The state folder was not behind a symlink, so D54 was not exercised live. The CLI form of the install command was used, not the slash form. The session was ended by interrupt, not by `/exit`.
 
-A gap it found, left open. The narrative's first verify command is `bun packages/cli/main.ts bundle verify projects/…`. In a plugin packet the bundle path is relative to the state folder and the CLI path is relative to a clone of this repository, so no single directory runs it as written. The page's last line names a `colophon` command that nothing installs. The `cosign` line beside it runs as written from the state folder. What the command should say for a plugin user is the builder's call and is not decided here.
+A gap it found, left open. The narrative's first verify command is `bun packages/cli/main.ts bundle verify projects/…`. In a plugin packet the bundle path is relative to the state folder and the CLI path is relative to a clone of this repository, so no single directory runs it as written. The page's last line names a `colophon` command that nothing installs. The `cosign` line beside it runs as written from the state folder. What the command should say for a plugin user is the builder's call and is not decided here (decided since: D58).
 
 Author field says who typed (Claude Code, which also drove the session at the operator's request); the Bash approval was answered at the keyboard, not by the agent.
 
@@ -255,6 +255,17 @@ The format versions do not move. `record_version`, `manifest_version`, `trace_he
 
 The Action example pins `@v0.2.0`, which D43 could not do while no tag carried the action. A tag can be moved; the guide says to pin the commit when that matters.
 
-Stated limits. The release carries the gap D55 names in a plugin packet's verify command. `CHANGELOG.md` starts at this release and gives v0.1.0 one line.
+Stated limits. `CHANGELOG.md` starts at this release and gives v0.1.0 one line. The gap D55 named in a plugin packet's verify command is closed before the tag (D58).
 
 Author field says who typed (Claude Code, asked by the operator to prepare the release); the version number and the choice to leave the formats at 0.1.0 are the builder's to accept.
+
+### D58 · A packet's verify command runs where the packet was built (S91)
+D55 found that a plugin packet's first verify command could not be run. The narrative printed `bun packages/cli/main.ts bundle verify projects/…`: the bundle path is relative to the plugin's state folder, the CLI path to a clone of this repository, and no directory holds both. The cause was one assumption in `verifyCommandFor`, that every packet is built from inside a checkout. The demo and the CLI by hand are. The plugin is not, and neither is a workflow that runs the Action from another repository. On 2026-12-06 the operator chose the fix: cosign first, and the CLI line says it runs from a clone.
+
+So the function now asks whether the working directory is this checkout. If it is, the text is what it was, byte for byte, and the demo packets do not change. If it is not, the first command is `cosign verify-blob`, which needs nothing but cosign and runs as written from the folder the paths start at, and the CLI command follows under a comment that says to run it from a clone of the repository with the same paths. A keyless packet built outside a checkout gains a cosign line it did not have, with the identity and issuer and the transparency log checked, the form `release.yml` already uses. The page (`colophon view`) keeps its last line and adds one sentence saying what `colophon` is in a clone, and that the narrative has a command needing cosign alone.
+
+The check. The second S91 test takes the first command out of the sealed packet's narrative and runs it, unchanged, from the state folder. It fails without this change.
+
+Stated limits. The paths are still relative to the state folder (D51), so the commands run as written on the machine that sealed the packet. Someone handed only the bundle and the public key gives their own two paths. Nothing installs a `colophon` command; the page now says so in effect, by naming what it stands for. Packets sealed before this change keep the old text and still verify.
+
+Author field says who typed (Claude Code); the shape of the fix is the operator's choice between the options put to him, and the wording of the two comments is the builder's to accept.

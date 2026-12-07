@@ -13,6 +13,7 @@ Three ways in for someone who is not the author.
 Fixed.
 
 - A plugin state folder reached through a symlink, as a temp folder is on macOS, no longer puts this machine's absolute path into the packet (S91, D54).
+- A packet built outside a clone of this repository, as every plugin packet is, now prints a first verify command that runs as written with cosign alone, and says where the CLI command runs from (S91, D58).
 
 Recorded.
 
@@ -27,7 +28,7 @@ Unchanged.
 
 Known limits.
 
-- In a packet sealed by the plugin, the narrative's first verify command cannot be run from one directory as written. The `cosign` line beside it can (D55).
+- A plugin packet's paths are relative to the plugin's state folder, so its verify commands run as written on the machine that sealed it. Someone handed only the bundle and the public key gives their own two paths (D58).
 - The Action is not published to the GitHub Marketplace.
 
 ## 0.1.0

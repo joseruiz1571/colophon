@@ -272,7 +272,16 @@ describe("S91 SessionEnd seals a packet a stranger can verify", () => {
       const leaks = spawnSync("grep", ["-rl", folder, marker.bundle], { encoding: "utf8" });
       expect(leaks.stdout.trim()).toBe("");
     }
-    expect(readFileSync(join(marker.bundle, "report", "narrative.md"), "utf8")).toContain("bundle verify projects/");
+    const narrative = readFileSync(join(marker.bundle, "report", "narrative.md"), "utf8");
+    expect(narrative).toContain("bundle verify projects/");
+    // The packet's own first command must run exactly as written, from the folder its paths start at, with cosign alone.
+    const how = narrative.slice(narrative.indexOf("## How to verify")).split("\n").filter((l) => l.trim().length > 0 && !l.startsWith("```") && !l.startsWith("## "));
+    expect(how[0]).toMatch(/^# with cosign alone/);
+    expect(how[1]).toMatch(/^cosign verify-blob --key keys\/cosign\.pub /);
+    const [bin, ...args] = how[1]!.split(" ");
+    expect(spawnSync(bin!, args, { cwd: data, encoding: "utf8" }).status).toBe(0);
+    expect(how[2]).toContain("from a clone of github.com/joseruiz1571/colophon");
+    expect(how[3]).toMatch(/^bun packages\/cli\/main\.ts bundle verify projects\//);
     rmSync(link);
   });
 });

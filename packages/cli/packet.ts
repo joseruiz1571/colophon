@@ -8,7 +8,7 @@ import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSyn
 import { basename, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { assess, COLOPHON_PEP_SOURCES, loadCatalog, type ControlResult, type StagedPolicy } from "../catalog/checks.ts";
 import { gatePolicyPath } from "../gate/eval.ts";
-import { packetPath } from "../gate/paths.ts";
+import { packetPath, realpathLoose } from "../gate/paths.ts";
 import { createBundle, hashFile, SIGNATURE } from "../bundle/manifest.ts";
 import { signBlobKeyless, signBlobWithKey } from "../bundle/sign.ts";
 import { verifyBundle } from "../bundle/verify.ts";
@@ -54,11 +54,29 @@ export function portablePath(p: string): string {
   return packetPath(p);
 }
 
+/** True when the working directory is this checkout: the only place `bun packages/cli/main.ts` runs as written. */
+function inThisCheckout(): boolean {
+  return realpathLoose(process.cwd()) === realpathLoose(resolve(import.meta.dir, "../.."));
+}
+
+/**
+ * The commands a packet prints for whoever checks it. Built inside this checkout
+ * (the demo, the CLI by hand) the CLI line runs as written and comes first.
+ * Built anywhere else (the plugin's state folder, a workflow in another
+ * repository) there is no `packages/cli/main.ts` beside the packet, so the
+ * cosign line comes first, because it needs nothing but cosign, and the CLI
+ * line says where it runs from (D58).
+ */
 export function verifyCommandFor(signer: Signer, bundleDir: string): string {
   const b = portablePath(bundleDir);
-  return signer.mode === "key"
-    ? `bun packages/cli/main.ts bundle verify ${b} --pubkey ${portablePath(signer.pub)}\n# or, with cosign alone:\ncosign verify-blob --key ${portablePath(signer.pub)} --bundle ${b}/manifest.sigstore.json --insecure-ignore-tlog ${b}/manifest.json`
+  const cli = signer.mode === "key"
+    ? `bun packages/cli/main.ts bundle verify ${b} --pubkey ${portablePath(signer.pub)}`
     : `bun packages/cli/main.ts bundle verify ${b} --certificate-identity-regexp '${signer.certIdentityRegexp}' --oidc-issuer ${signer.oidcIssuer}`;
+  const cosign = signer.mode === "key"
+    ? `cosign verify-blob --key ${portablePath(signer.pub)} --bundle ${b}/manifest.sigstore.json --insecure-ignore-tlog ${b}/manifest.json`
+    : `cosign verify-blob --bundle ${b}/manifest.sigstore.json --certificate-identity-regexp '${signer.certIdentityRegexp}' --certificate-oidc-issuer ${signer.oidcIssuer} ${b}/manifest.json`;
+  if (inThisCheckout()) return signer.mode === "key" ? `${cli}\n# or, with cosign alone:\n${cosign}` : cli;
+  return `# with cosign alone, from the folder these paths start at:\n${cosign}\n# or, with every check Colophon makes: from a clone of github.com/joseruiz1571/colophon, giving these same paths from there:\n${cli}`;
 }
 
 export class PolicyBindingError extends Error {
