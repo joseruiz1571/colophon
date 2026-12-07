@@ -63,3 +63,15 @@ export function canonicalPath(cwd: string | undefined, p: string): string {
   const lexRel = relative(base, lexical);
   return lexRel.startsWith("..") || isAbsolute(lexRel) ? lexical : real;
 }
+
+/**
+ * The path as a packet should name it: relative to the working directory when
+ * the real location is inside it, as written otherwise. Both sides are resolved
+ * through symlinks first. `process.cwd()` reports the real directory, so a path
+ * reached through a link (macOS's /var, a linked home or state folder) would
+ * otherwise compare as outside and keep this machine's absolute path (S91).
+ */
+export function packetPath(p: string): string {
+  const rel = relative(realpathLoose(process.cwd()), realpathLoose(resolve(p)));
+  return rel.length > 0 && !rel.startsWith("..") && !isAbsolute(rel) ? rel : p;
+}

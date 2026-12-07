@@ -6,7 +6,7 @@
  */
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
+import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import YAML from "yaml";
@@ -248,6 +248,32 @@ describe("S91 SessionEnd seals a packet a stranger can verify", () => {
     expect(empty.status).toBe(0);
     expect(empty.stdout).not.toContain("SIGNATURE:");
     expect(empty.stderr).toContain("nothing sealed");
+  });
+
+  test("S91 a state folder reached through a symlink still leaves no absolute path in the packet", () => {
+    ensureStamp();
+    // The real folder and a link to it: the plugin is handed the link, as it is on macOS (/var) or with a linked home.
+    const real = realpathSync(mkdtempSync(join(tmpdir(), "colophon-plugin-real-")));
+    const link = `${real}-link`;
+    symlinkSync(real, link);
+    const data = join(link, "data");
+    const project = join(real, "acme-app");
+    mkdirSync(join(project, "src"), { recursive: true });
+    writeFileSync(join(project, "src", "index.ts"), "export {};\n");
+    const env = { CLAUDE_PLUGIN_DATA: data };
+    const s = "plug-link";
+    wrapper("hook", ev(s, project, "Read", { file_path: join(project, "src", "index.ts") }), env);
+    const r = wrapper("seal", { session_id: s, cwd: project, hook_event_name: "SessionEnd", reason: "prompt_input_exit" }, env);
+    expect(r.status).toBe(0);
+    const pin = readPin(data, s) as Pin;
+    const marker = JSON.parse(readFileSync(markerPath(pin), "utf8"));
+    expect(verifyBundle({ dir: marker.bundle, pubkey: pin.pubkey }).ok).toBe(true);
+    for (const folder of [data, join(real, "data")]) {
+      const leaks = spawnSync("grep", ["-rl", folder, marker.bundle], { encoding: "utf8" });
+      expect(leaks.stdout.trim()).toBe("");
+    }
+    expect(readFileSync(join(marker.bundle, "report", "narrative.md"), "utf8")).toContain("bundle verify projects/");
+    rmSync(link);
   });
 });
 

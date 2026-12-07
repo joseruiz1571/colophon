@@ -8,6 +8,7 @@ import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSyn
 import { basename, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { assess, COLOPHON_PEP_SOURCES, loadCatalog, type ControlResult, type StagedPolicy } from "../catalog/checks.ts";
 import { gatePolicyPath } from "../gate/eval.ts";
+import { packetPath } from "../gate/paths.ts";
 import { createBundle, hashFile, SIGNATURE } from "../bundle/manifest.ts";
 import { signBlobKeyless, signBlobWithKey } from "../bundle/sign.ts";
 import { verifyBundle } from "../bundle/verify.ts";
@@ -50,8 +51,7 @@ const CATALOG_PATH = join(import.meta.dir, "../catalog/controls.yaml");
 
 /** Paths inside a packet are relative to the directory it was built from, never the build machine's absolute path: a portable receipt must read the same on every machine. */
 export function portablePath(p: string): string {
-  const r = relative(process.cwd(), p);
-  return r.length > 0 && !r.startsWith("..") ? r : p;
+  return packetPath(p);
 }
 
 export function verifyCommandFor(signer: Signer, bundleDir: string): string {
