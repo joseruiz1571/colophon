@@ -184,7 +184,7 @@ The Declaration comes from the pull request's base commit in the example, so a p
 
 "Attached to the PR" means an artifact plus one comment. The artifact holds the signed bundle, a `view.html` per session, and `VERIFY.txt` with the exact `cosign verify-blob` commands. The comment is the new `colophon summary`: counts by effect, rule and tool, the controls, the manifest root, and the proves / does-not-prove block. It renders only packets that verified, shows nothing from one that did not, and passes every value from a packet through an allow-list so a tool name cannot become a link, a mention or HTML. One comment per `name`, updated in place, so reruns do not pile up. Committing the packet to the branch was rejected: it would put the agent's run into the code under review and need `contents: write` in the seal job.
 
-The example pins the action at `@main` because there is no tagged release of it; the comment says to pin a SHA. Third-party actions inside the action are pinned to SHAs, and Bun, OPA and Cosign to the versions `ci.yml` uses. Nothing is published to the Marketplace.
+The example pins the action at `@main` because there is no tagged release of it; the comment says to pin a SHA (pinned to the tag since: D57). Third-party actions inside the action are pinned to SHAs, and Bun, OPA and Cosign to the versions `ci.yml` uses. Nothing is published to the Marketplace.
 
 How it is checked. A fresh clone has no OIDC token and the probes take no network beyond `bun install`, so S80–S82 run the keyless paths against `tests/fake-cosign-keyless.sh`, which refuses a key, a transparency-log bypass, a wrong identity or an altered blob. That proves the plumbing, not the cryptography. `action-selftest.yml` is the real run on every pull request from this repository: it uses `./action` in three jobs and verifies the packet with `cosign verify-blob` alone. Its result is recorded in STATUS against S86 once it has run.
 
@@ -247,3 +247,14 @@ D33a left a limit: the recipe for the redacted statement hashes was reasoned fro
 Stated limits. The originals hold the account id and the principal's real name and stay out of this repository, so a stranger cannot repeat the run. This entry is the operator's record that it was done, not evidence in a packet. The check found the principal as the one span where the masked original and the staged file still differed, so what it shows is that the two substitutions D33 names are enough.
 
 Author field says who typed (Claude Code, at the operator's request); whether this closes the D33a limit is the builder's to say.
+
+### D57 · What the number 0.2.0 covers
+v0.1.0 (2026-11-20) was the first tagged release. Since then the tree gained `colophon init` (D41), the Claude Code plugin (D51 to D53) and the GitHub Action (D43), each made so that someone other than the operator can use Colophon. That is new function and nothing a v0.1.0 user relied on was removed, so the software version moves to 0.2.0 in `package.json` and in the plugin and marketplace manifests.
+
+The format versions do not move. `record_version`, `manifest_version`, `trace_head_version`, `catalog_version` and the plugin's `pin_version` stay `0.1.0`, because no field of those formats changed. A packet therefore says `0.1.0` in several places under 0.2.0 software, and that is correct. The packet attached to the v0.1.0 release verifies with this code (`bundle verify` with the release identity, run on 2026-12-06). Two values that name the software now follow `package.json`: the finding export's `source_version` (it already did) and the `generator` prop in the OSCAL assessment results (it was a literal).
+
+The Action example pins `@v0.2.0`, which D43 could not do while no tag carried the action. A tag can be moved; the guide says to pin the commit when that matters.
+
+Stated limits. The release carries the gap D55 names in a plugin packet's verify command. `CHANGELOG.md` starts at this release and gives v0.1.0 one line.
+
+Author field says who typed (Claude Code, asked by the operator to prepare the release); the version number and the choice to leave the formats at 0.1.0 are the builder's to accept.

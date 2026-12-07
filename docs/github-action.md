@@ -22,7 +22,7 @@ Why three. Keyless signing uses the job's OIDC token: whoever can request it can
 
 1. Write a Declaration and commit it, for example at `.colophon/declaration.yaml`. [`examples/github-action/declaration.yaml`](../examples/github-action/declaration.yaml) is a starting point for a coding agent: read files, write only inside `src/`, `tests/` and `docs/`, every shell command an `ask`, nothing else. Check it locally with `colophon declare validate <file>`; the `declare` step runs that, builds the Record and lints it before signing.
 2. Copy [`examples/github-action/colophon-agent.yml`](../examples/github-action/colophon-agent.yml) to `.github/workflows/` and change the prompt.
-3. Pin the action to a commit SHA of this repository when you adopt it. The example says `@main` because there is no tagged release of the action yet.
+3. The example pins the action to the release tag, `@v0.2.0`. A tag can be moved, so pin the tag's commit SHA if you need the action's code fixed.
 
 The `declare` job in the example checks out the **base** commit of the pull request, so a pull request cannot loosen the rules it is judged by. If you want a pull request to be able to change its own Declaration, check out the head instead and say so to your reviewers.
 

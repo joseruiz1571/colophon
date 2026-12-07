@@ -18,6 +18,7 @@ import { buildRecord, loadDeclaration } from "../packages/schema/record.ts";
 import { TraceWriter } from "../packages/trace/trace.ts";
 
 const FIX = resolve(import.meta.dir, "../packages/fixtures");
+const PACKAGE_VERSION: string = (JSON.parse(readFileSync(resolve(import.meta.dir, "../package.json"), "utf8")) as { version: string }).version;
 
 function draft(over: Partial<DecisionDraft> & Pick<DecisionDraft, "effect" | "rule_ids" | "tool">): DecisionDraft {
   const args = { path: "x" };
@@ -75,7 +76,7 @@ describe("finding export", () => {
     expect(validateFinding(doc).ok).toBe(true);
     expect(doc.schema_version).toBe("1.0.0");
     expect(doc.source).toBe("colophon-agentcore-dogwood");
-    expect(doc.source_version).toBe("0.1.0");
+    expect(doc.source_version).toBe(PACKAGE_VERSION);
     expect(doc.resource.type).toBe(RESOURCE_TYPE);
     expect(doc.resource.id).toBe("ac-roe-0001");
     expect(doc.resource.pep_source).toBe("agentcore-dogwood");

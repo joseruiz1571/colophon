@@ -12,6 +12,9 @@ import type { ControlResult } from "../catalog/checks.ts";
 import { evidenceFileBytes, type EvidenceStore } from "../evidence/store.ts";
 import { sha256Hex } from "../schema/canonical.ts";
 
+/** The software version, read from package.json so the generator prop cannot drift from the release. */
+const PACKAGE_VERSION: string = (JSON.parse(readFileSync(join(import.meta.dir, "../../package.json"), "utf8")) as { version: string }).version;
+
 export const OSCAL_VERSION = "1.2.3";
 export const COLOPHON_NS = "https://colophon.dev/ns/oscal";
 const SCHEMA_PATH = join(import.meta.dir, "vendor", `oscal_assessment-results_schema-${OSCAL_VERSION}.json`);
@@ -128,7 +131,7 @@ export function buildAssessmentResults(input: ReportInput): Record<string, unkno
         "last-modified": input.end,
         version: "0.1.0",
         "oscal-version": OSCAL_VERSION,
-        props: [{ name: "generator", value: "colophon 0.1.0", ns: COLOPHON_NS }],
+        props: [{ name: "generator", value: `colophon ${PACKAGE_VERSION}`, ns: COLOPHON_NS }],
         remarks: "Custody is provable. Judgment is not. This document attests that the cited evidence exists, is unaltered, and was produced by the signer. It does not attest that the assessment is correct.",
       },
       "import-ap": {
