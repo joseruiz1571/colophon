@@ -4,7 +4,7 @@
 
 **In plain words.** A colophon is the statement at the back of a book that records who made it, where, and how. This is that statement for AI agents: a signed, machine-readable record of what an agent was allowed to do, what it tried to do, what it was refused, and the evidence behind each of those facts. The record is the product. Colophon ships a reference gate, but the enforcing can be done by any policy enforcement point, and Colophon does not judge whether the policy was the right one. It turns those decisions into evidence a stranger can check.
 
-**What it has shown so far.** v0.2.0 is released with a signed release packet. From a fresh clone, the demo signs and verifies seven packets offline, and all 83 claims in the [status table](STATUS.md) pass their probes. Still open: a packet produced by someone other than me.
+**What it has shown so far.** v0.2.0 is released with a signed release packet. From a fresh clone, the demo signs and verifies its packets offline. The [status table](STATUS.md) lists every claim with the result of its latest probe run. Still open: a packet produced by someone other than me.
 
 **Colophon emits a signed session packet: operator Declaration → signed Record → Decisions from a policy enforcement point (the reference MCP gate or a foreign adapter) → hash-chained Trace → content-addressed Evidence → control findings as OSCAL Assessment Results → Sigstore/Cosign-signed bundle a stranger can verify with only the directory and a public key.**
 
@@ -45,7 +45,7 @@ bun install && bun run demo
 bun run colophon bundle verify out/demo/evidence-reader/bundle --pubkey out/demo/keys/cosign.pub
 ```
 
-The demo needs `bun`, `opa`, `cosign` (3.x), and `jq` on the path. It runs offline after install: two declared agents are gated through the MCP gate, a Claude Code session is gated through the PreToolUse hook (one process per call) and sealed, four foreign PEP fixtures (a Claude Code hook log, a CloudTrail export, an AgentCore/Dogwood AuthorizeAction RoE replay, and a live AgentCore Gateway APPLICATION_LOGS capture) are normalized, and seven packets are signed with a throwaway local key pair and verified. A readable `view.html` is written beside each packet. Alongside each packet it writes GRC Eng Club Finding JSON (same decisions, club-readable). It exits 1 if signing fails. It prints `SIGNATURE: <path>` only after `bundle verify` passed.
+The demo needs `bun`, `opa`, `cosign` (3.x), and `jq` on the path. It runs offline after install: two declared agents are gated through the MCP gate, a Claude Code session is gated through the PreToolUse hook (one process per call) and sealed, four foreign PEP fixtures (a Claude Code hook log, a CloudTrail export, an AgentCore/Dogwood AuthorizeAction RoE replay, and a live AgentCore Gateway APPLICATION_LOGS capture) are normalized, and each packet is signed with a throwaway local key pair and verified. A readable `view.html` is written beside each packet. Alongside each packet it writes GRC Eng Club Finding JSON (same decisions, club-readable). It exits 1 if signing fails. It prints `SIGNATURE: <path>` only after `bundle verify` passed.
 
 Community AgentCore demo (fixture → sealed packet → verify), including the live APPLICATION_LOGS RoE capture:
 
