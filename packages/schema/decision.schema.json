@@ -50,6 +50,11 @@
       "description": "Optional. Every place evaluated_input differs from what the engine received, as a JSON Pointer into evaluated_input.",
       "items": { "type": "object", "additionalProperties": false, "required": ["path", "kind"], "properties": { "path": { "type": "string", "pattern": "^/" }, "kind": { "type": "string", "enum": ["credential", "truncated"] } } }
     },
+    "agent_id": { "type": "string", "minLength": 1, "description": "Optional. Copied from hook input when the harness supplied it. Never filled from session_id. Omitted when absent. Redacted when credential-shaped." },
+    "parent_agent_id": { "type": "string", "minLength": 1, "description": "Optional. Copied from hook input when supplied. Never invented. Omitted when absent. Redacted when credential-shaped." },
+    "principal": { "type": "string", "minLength": 1, "description": "Optional. Copied from hook input when supplied. Not authenticated by Colophon. Never filled from session_id. Omitted when absent. Redacted when credential-shaped." },
+    "grant_ref": { "type": "string", "minLength": 1, "description": "Optional. Copied from hook input when supplied. Omitted when absent. Redacted when credential-shaped." },
+    "tool_use_id": { "type": "string", "minLength": 1, "description": "Optional. The harness's tool-use id when supplied. Omitted when absent. Not a substitute for a missing agent_id." },
     "ts": { "type": "string", "format": "date-time" },
     "prev_sha256": { "type": ["string", "null"], "pattern": "^[0-9a-f]{64}$" },
     "this_sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" }
