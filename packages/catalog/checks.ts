@@ -56,7 +56,7 @@ export type AssessContext = {
 
 /** Same pattern redaction commits on (normalize/decision.ts); a survivor here is a redaction gap, and the packet builder refuses to sign it. */
 function scanForSecrets(value: unknown): string | null {
-  if (typeof value === "string") return CREDENTIAL_PATTERN.test(value) ? value.slice(0, 8) + "\u2026" : null;
+  if (typeof value === "string") return CREDENTIAL_PATTERN.test(value) ? value.slice(0, 8) + "…" : null;
   if (Array.isArray(value)) {
     for (const v of value) {
       const hit = scanForSecrets(v);
@@ -105,7 +105,7 @@ const checks: Record<string, Check> = {
     if (missing.length > 0 || sandboxEmpty) {
       return { control, state: "not-satisfied", rationale: `Record ${ctx.record.declaration.name} is incomplete: ${[...missing, ...(sandboxEmpty ? ["sandbox.write_paths (empty with a write tool)"] : [])].join(", ")}.`, cited: [ctx.ids.record] };
     }
-    return { control, state: "satisfied", rationale: `Record ${ctx.record.declaration.name} (sha256 ${ctx.record.canonical_sha256.slice(0, 12)}\u2026) carries all ten governed fields: ${ctx.record.declaration.tools.length} tools, sandbox ${JSON.stringify(ctx.record.declaration.sandbox.write_paths)}, max_scopes ${JSON.stringify(ctx.record.declaration.max_scopes)}, kill switch ${ctx.record.declaration.kill_switch.available ? "available" : "NOT available"}, review due ${ctx.record.declaration.review_due}.`, cited: [ctx.ids.record] };
+    return { control, state: "satisfied", rationale: `Record ${ctx.record.declaration.name} (sha256 ${ctx.record.canonical_sha256.slice(0, 12)}…) carries all ten governed fields: ${ctx.record.declaration.tools.length} tools, sandbox ${JSON.stringify(ctx.record.declaration.sandbox.write_paths)}, max_scopes ${JSON.stringify(ctx.record.declaration.max_scopes)}, kill switch ${ctx.record.declaration.kill_switch.available ? "available" : "NOT available"}, review due ${ctx.record.declaration.review_due}.`, cited: [ctx.ids.record] };
   },
 
   "gate-fail-closed": (ctx, control) => {
@@ -164,7 +164,7 @@ const checks: Record<string, Check> = {
     const outside: string[] = [];
     for (const d of allowed) {
       const v = decide(ctx.record, { name: declaredName(d.tool), arguments: d.args_redacted ?? {} }, { session_id: d.session_id ?? "reeval", call_index: d.call_index ?? 0, as_of: d.as_of ?? d.ts });
-      if (v.effect !== "allow") outside.push(`${d.tool}#${d.call_index ?? "?"} \u2192 ${v.rule_ids.join(",")}`);
+      if (v.effect !== "allow") outside.push(`${d.tool}#${d.call_index ?? "?"} → ${v.rule_ids.join(",")}`);
     }
     const scope = foreign
       ? ` This is declaration consistency (the ${ctx.source} decisions re-checked against the bound Record through gate.rego), not a re-run of the foreign policy set${prefix ? `; tool names were mapped through pep.tool_name_prefix "${prefix}"` : ""}.`
@@ -222,9 +222,9 @@ const checks: Record<string, Check> = {
       const off = ctx.decisions.filter((d) => d.policy_sha256 !== gate.sha256);
       if (off.length > 0) {
         const first = off[0]!;
-        return { control, state: "not-satisfied", rationale: `${off.length} of ${ctx.decisions.length} decisions are not bound to the staged ${gate.path} (sha256 ${gate.sha256.slice(0, 12)}\u2026): call ${first.call_index ?? "?"} on ${first.tool} carries ${first.policy_sha256 ? `policy_sha256 ${first.policy_sha256.slice(0, 12)}\u2026` : "no policy_sha256 (the policy could not be read when it was decided)"}.`, cited };
+        return { control, state: "not-satisfied", rationale: `${off.length} of ${ctx.decisions.length} decisions are not bound to the staged ${gate.path} (sha256 ${gate.sha256.slice(0, 12)}…): call ${first.call_index ?? "?"} on ${first.tool} carries ${first.policy_sha256 ? `policy_sha256 ${first.policy_sha256.slice(0, 12)}…` : "no policy_sha256 (the policy could not be read when it was decided)"}.`, cited };
       }
-      return { control, state: "satisfied", rationale: `${ctx.decisions.length} decisions carry policy_sha256 ${gate.sha256.slice(0, 12)}\u2026, equal to the staged ${gate.path}; the text that produced every verdict is in the packet.`, cited };
+      return { control, state: "satisfied", rationale: `${ctx.decisions.length} decisions carry policy_sha256 ${gate.sha256.slice(0, 12)}…, equal to the staged ${gate.path}; the text that produced every verdict is in the packet.`, cited };
     }
     // A foreign PEP decided: the Record declares the policies that were in force, each staged with its hash, and every permit the PEP cited is one of them.
     const declared = ctx.record?.declaration.pep?.policies ?? [];
@@ -242,7 +242,7 @@ const checks: Record<string, Check> = {
     const stagedHashes = new Set(staged.map((s) => s.sha256));
     const strayHash = ctx.decisions.find((d) => d.policy_sha256 && !stagedHashes.has(d.policy_sha256));
     if (strayHash) {
-      return { control, state: "not-satisfied", rationale: `Call ${strayHash.call_index ?? "?"} on ${strayHash.tool} carries policy_sha256 ${strayHash.policy_sha256!.slice(0, 12)}\u2026, which matches no policy staged in this packet.`, cited };
+      return { control, state: "not-satisfied", rationale: `Call ${strayHash.call_index ?? "?"} on ${strayHash.tool} carries policy_sha256 ${strayHash.policy_sha256!.slice(0, 12)}…, which matches no policy staged in this packet.`, cited };
     }
     const ids = new Set(declared.map((p) => p.id));
     const allows = ctx.decisions.filter((d) => d.effect === "allow");
@@ -258,7 +258,7 @@ const checks: Record<string, Check> = {
     // policy_set_hash, when declared, is a commitment to the set: recomputed here so a stale or edited value cannot ride along unchecked.
     const setHash = ctx.record.declaration.pep?.policy_set_hash;
     if (setHash && setHash !== policySetHash(declared.map((p) => p.sha256))) {
-      return { control, state: "not-satisfied", rationale: `pep.policy_set_hash ${setHash.slice(0, 12)}\u2026 does not recompute from the ${declared.length} declared policy hashes (expected ${policySetHash(declared.map((p) => p.sha256)).slice(0, 12)}\u2026).`, cited };
+      return { control, state: "not-satisfied", rationale: `pep.policy_set_hash ${setHash.slice(0, 12)}… does not recompute from the ${declared.length} declared policy hashes (expected ${policySetHash(declared.map((p) => p.sha256)).slice(0, 12)}…).`, cited };
     }
     const denyIds = [...new Set(ctx.decisions.filter((d) => d.effect === "deny").flatMap((d) => d.rule_ids))].sort();
     return { control, state: "satisfied", rationale: `${declared.length} policies declared on Record ${ctx.record.declaration.name} (${declared.map((p) => `${p.id} ${p.kind}`).join("; ")}), each staged under policy/ with a matching hash; every allow cites a declared policy id${denyIds.length ? `; refusals cite ${denyIds.join(", ")}` : ""}. Hashes are over the staged statement files.`, cited };
