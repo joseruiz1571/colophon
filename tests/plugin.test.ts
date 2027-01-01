@@ -67,12 +67,17 @@ describe("S87 the plugin is one install", () => {
     expect(plugin.name).toBe("colophon");
     expect(market.plugins.map((p: { name: string; source: string }) => `${p.name}@${p.source}`)).toEqual(["colophon@./"]);
     const hooks = JSON.parse(readFileSync(join(ROOT, plugin.hooks), "utf8")).hooks;
-    expect(Object.keys(hooks).sort()).toEqual(["PreToolUse", "SessionEnd", "SessionStart"]);
+    expect(Object.keys(hooks).sort()).toEqual(["PostToolUse", "PostToolUseFailure", "PreToolUse", "SessionEnd", "SessionStart"]);
     expect(hooks.PreToolUse[0].matcher).toBe("");
     for (const [event, mode] of [["SessionStart", "start"], ["PreToolUse", "hook"], ["SessionEnd", "seal"]] as const) {
       const h = hooks[event][0].hooks[0];
       expect(h.type).toBe("command");
       expect(h.command).toBe(`sh "\${CLAUDE_PLUGIN_ROOT}/plugin/bin/colophon-plugin.sh" ${mode} "\${CLAUDE_PLUGIN_DATA}"`);
+    }
+    for (const event of ["PostToolUse", "PostToolUseFailure"] as const) {
+      const h = hooks[event][0].hooks[0];
+      expect(h.type).toBe("command");
+      expect(h.command).toBe(`sh "\${CLAUDE_PLUGIN_ROOT}/plugin/bin/colophon-plugin.sh" outcome "\${CLAUDE_PLUGIN_DATA}"`);
     }
     expect(hooks.PreToolUse[0].hooks[0].timeout).toBe(30);
     // Claude Code gives SessionEnd hooks 1.5 s unless a hook asks for more; sealing needs more.
