@@ -4,6 +4,11 @@ Each entry names the SPEC sections, claims and decisions behind it. STATUS.md sa
 
 ## Unreleased
 
+Actor fields and harness-reported outcomes (SPEC F21, S111 to S117, D62).
+
+- A Decision may carry `agent_id`, `parent_agent_id`, `principal`, `grant_ref` and `tool_use_id` when the hook input supplied them. `session_id` is never copied into `agent_id` or `principal`.
+- PostToolUse and PostToolUseFailure append a hash-chained outcome in `<session>.outcomes.jsonl`. `bundle verify` checks that chain and its Decision back-references. Anomalies are printed and do not by themselves fail verification. `--replay` still counts only Decisions. A packet with no outcomes file verifies as before.
+
 Security: the sandbox check could be passed by a write path that goes through a link leading outside and then `..` (`out/link/../x`). Such a path is now denied in the gate and the hook (S110, D61).
 
 Verdict replay (SPEC F20, S100 to S109, D60).
