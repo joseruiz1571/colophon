@@ -6,7 +6,7 @@ A stranger gets a directory and chooses a key or a certificate identity and issu
 
 A verified packet alone cannot answer that question. The signer committed to a description of a session. A description can be wrong before anyone signs it.
 
-## What“verified” means
+## What “verified” means
 
 Given a stable copy, a trusted verifier and independently chosen verification material, `colophon bundle verify` checks the manifest signature and the file inventory against it. The signed manifest commits to paths, sizes and hashes. The manifest itself and its Cosign signature are outside that inventory.
 
