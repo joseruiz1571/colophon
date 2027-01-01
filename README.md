@@ -73,7 +73,7 @@ flowchart LR
 
 ## Status
 
-v0.2.0 is the latest release, with a signed release packet; `main` is ahead of it ([`CHANGELOG.md`](CHANGELOG.md)). Still open: a packet produced by someone other than me.
+This is v0.3.0 ([`CHANGELOG.md`](CHANGELOG.md)). Each [release](https://github.com/joseruiz1571/colophon/releases) carries a signed packet. Still open: a packet produced by someone other than me.
 
 | file | what it answers |
 |---|---|

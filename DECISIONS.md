@@ -337,7 +337,7 @@ Two ways to meet other tooling without changing the packet.
 
 **`--anchor`** is off by default, so the demo, the tests and every offline path are as they were. Cosign 3 refuses `--tlog-upload=false` (see the signing-config entry above); offline signing is an empty service list, so anchoring means leaving that list out. The new signature is written aside and moved into place only if it carries an entry. Only the manifest's signature is anchored, since the manifest covers the Records' bytes. `--keyless --anchor` is refused, because keyless signing always enters the log.
 
-**The version.** The request was to release this as v0.2.0. That tag was published on 2026-12-07 and D59 to D63 came after it. Moving a published tag would break everyone who pinned it, the Action example included. `package.json` already reads `0.2.0` and is left there; the changelog lists this work as unreleased. The builder's recommendation is v0.3.0. The operator decides.
+**The version.** The request was to release this as v0.2.0. That tag was published on 2026-12-07 and D59 to D63 came after it. Moving a published tag would break everyone who pinned it, the Action example included. The builder recommended v0.3.0 and the operator chose it on 2027-01-01. The package, the plugin, the marketplace entry and the Action example say `0.3.0`. The format versions inside a packet do not move (D57). The example's `@v0.3.0` resolves once the tag is pushed.
 
 **The README** went to a pitch, two commands, the table and links. Most of what was cut is in `docs/reference.md`, word for word but for one line on timestamps that `--anchor` made out of date. The sections on `init` and the Action were shortened to pointers.
 
@@ -345,4 +345,4 @@ Checked by hand with the real cosign 3.1.3 on 2027-01-01, reading only: `bundle 
 
 Stated limits. No live Rekor entry was made from a local key: it would be public and permanent, so that is the operator's call. The tests use a stand-in for the log, so they show which flags are passed and that failure is closed, not that Rekor accepts a local key's signature. What a log entry does not show is in `THREAT_MODEL.md`.
 
-Author field says who typed (Claude Code); the operator asked for the export, the flag, the nulls and the shorter README. The loose fits, the two extra refusals, the refusal of `--keyless --anchor` and the version recommendation are the builder's to accept.
+Author field says who typed (Claude Code); the operator asked for the export, the flag, the nulls and the shorter README. The loose fits, the two extra refusals and the refusal of `--keyless --anchor` are the builder's to accept.
