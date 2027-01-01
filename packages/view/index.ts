@@ -173,18 +173,18 @@ function tally(values: string[]): string {
 }
 
 /** Packet-making order. Each step shows the verifier's own lines for it, verbatim. */
-const STEPS: { prefix: string; label: string; plain: string }[] = [
+const STEPS: { prefix: string; also?: string; label: string; plain: string }[] = [
   { prefix: "record:", label: "The promise", plain: "Checks the signed Record: what the operator declared the agent may do." },
   { prefix: "policy:", label: "The rule", plain: "Checks that the policy text behind the verdicts is in the packet, matched by hash." },
   { prefix: "trace:", label: "The decisions", plain: "Checks the hash chain over the tool-call verdicts, in order." },
-  { prefix: "oscal:", label: "The evidence", plain: "Checks that each control finding's citations resolve to hashed files in the packet." },
+  { prefix: "oscal:", also: "evidence:", label: "The evidence", plain: "Checks that each control finding's citations resolve to hashed files in the packet, and that each evidence item's id is the hash of its payload." },
   { prefix: "manifest:", label: "Nothing changed", plain: "Checks every file against the manifest: nothing added, removed, or altered." },
   { prefix: "signature:", label: "The seal", plain: "Checks the signature over the manifest with the material named above." },
 ];
 
 function chainSection(lines: string[]): string {
   const items = STEPS.map((s) => {
-    const own = lines.filter((l) => l.startsWith(s.prefix));
+    const own = lines.filter((l) => l.startsWith(s.prefix) || (s.also !== undefined && l.startsWith(s.also)));
     // No colour and no tag of our own: a line the verifier printed is not always good news (a trace with no policy binding prints one too).
     const body = own.length ? own.map((l) => `<p class="vline">${esc(l)}</p>`).join("") : `<p class="vline none">The verifier printed nothing for this step.</p>`;
     return `<li data-step="${own.length ? "reported" : "silent"}"><div class="step-head"><b>${esc(s.label)}</b></div><p class="plain">${esc(s.plain)}</p>${body}</li>`;
@@ -224,7 +224,7 @@ export function renderView(m: ViewModel): string {
   const p = m.packet;
   const title = m.ok && p ? `Colophon packet ${p.sessionId}` : `Colophon packet NOT VERIFIED`;
   const verdict = m.ok && p
-    ? `<div class="verdict" data-verified="yes"><b>Verified</b><span>${p.traces.reduce((n, t) => n + t.decisions.length, 0)} decisions · ${p.controls.length} controls · ${p.files} files · source <code>${esc(p.source)}</code></span></div>`
+    ? `<div class="verdict" data-verified="yes"><b>Custody verified</b><span>${p.traces.reduce((n, t) => n + t.decisions.length, 0)} decisions · ${p.controls.length} controls · ${p.files} files · source <code>${esc(p.source)}</code></span></div>`
     : `<div class="verdict" data-verified="no"><b>NOT VERIFIED</b><span>${m.failures.length} failure${m.failures.length === 1 ? "" : "s"}. The packet's contents are not shown.</span></div>`;
   const facts = `<dl class="kv"><dt>Bundle</dt><dd><code>${esc(m.bundleName)}</code></dd>${p ? `<dt>Session</dt><dd><code>${esc(p.sessionId)}</code></dd><dt>Manifest root</dt><dd><span class="hash">sha256 ${esc(p.rootSha256)}</span></dd>` : ""}<dt>Checked with</dt><dd>${esc(m.keyNote)}</dd></dl>`;
   const failed = m.ok

@@ -303,8 +303,6 @@ export type SealResult = { sessionId: string; bundle: string; view: string; deci
 export function sealPinned(root: string, pin: Pin, env: Env = process.env): SealResult {
   const keys = ensureKeys(root, env);
   if (resolve(keys.pub) !== resolve(pin.pubkey)) throw new Error(`the signing key changed since session ${pin.session_id} was pinned (${pin.pubkey} → ${keys.pub}); seal it by hand with the key that signed its Record`);
-  const trace = tracePathFor(pin.trace_dir, pin.session_id);
-  const head = readHead(trace);
   const before = process.cwd();
   process.chdir(root);
   try {
@@ -322,7 +320,7 @@ export function sealPinned(root: string, pin: Pin, env: Env = process.env): Seal
     const m = buildViewModel({ dir: p.bundleDir, pubkey: keys.pub });
     writeAtomic(view, renderView(m));
     if (!m.ok) throw new Error(`packet ${p.bundleDir} sealed but the view did not verify: ${m.failures.join("; ")}`);
-    const marker: SealMarker = { session_id: pin.session_id, last_sha256: head?.last_sha256 ?? null, lines: head?.lines ?? p.decisions.length, bundle: resolve(p.bundleDir), view: resolve(view), sealed_at: new Date().toISOString() };
+    const marker: SealMarker = { session_id: pin.session_id, last_sha256: p.head.last_sha256, lines: p.head.lines, bundle: resolve(p.bundleDir), view: resolve(view), sealed_at: new Date().toISOString() };
     writeAtomic(markerPath(pin), JSON.stringify(marker, null, 2) + "\n");
     writeAtomic(join(pin.packet_root, "latest.json"), JSON.stringify(marker, null, 2) + "\n");
     return { sessionId: pin.session_id, bundle: marker.bundle, view: marker.view, decisions: p.decisions.length, satisfied: p.results.filter((r) => r.state === "satisfied").length, controls: p.results.length };

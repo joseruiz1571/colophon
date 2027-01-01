@@ -92,7 +92,7 @@ State is one of **met**, **partly met**, **not met**. Level is the standard's ow
 | 7.1.2 | 3 | not met | One Decision per call, written at the verdict (`packages/trace/trace.ts`). No during or after record, and no signature per record: the packet is signed once. |
 | 7.1.3 | 3 | partly met | The gate appends the Decision before it forwards the call (`packages/gate/server.ts`). The append is a synchronous write, not a durable one: nothing forces it to disk first. |
 | 7.1.4 | 3 | not met | No attested environment, bound capability or attested egress. The gate forwards over an ordinary pipe (`packages/gate/server.ts`). |
-| 7.1.5 | 1 | partly met | *Downgraded after a second-vendor read: the generated findings (`packages/catalog/checks.ts`) and the README call allowed Decisions "executed calls", but the Decision is written before the forward and no result is appended, so the packet does not show a call executed. The wording needs fixing before this is met.* Tier 2 is claimed, and the proves / does-not-prove table in `README.md` states that the packet does not prove every action passed through the enforcement point. |
+| 7.1.5 | 1 | partly met | *Downgraded after a second-vendor read: the generated findings (`packages/catalog/checks.ts`) and the README call allowed Decisions "executed calls", but the Decision is written before the forward and no result is appended, so the packet does not show a call executed. The wording needs fixing before this is met.* Fixed since (S93, D59): both now say "recorded allows". The grade is unchanged until the operator regrades it. Tier 2 is claimed, and the proves / does-not-prove table in `README.md` states that the packet does not prove every action passed through the enforcement point. |
 
 ### C7.2 Contemporaneous
 

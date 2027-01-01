@@ -140,6 +140,9 @@ const checks: Record<string, Check> = {
       return { control, state: "not-satisfied", rationale: `No Record bound; allowed calls from source ${ctx.source} cannot be re-evaluated against a Declaration.`, cited: [ctx.ids.trace] };
     }
     const allowed = ctx.decisions.filter((d) => d.effect === "allow");
+    if (allowed.length === 0) {
+      return { control, state: "not-satisfied", rationale: `The session contains no recorded allows, so this control was not exercised. It is reported not-satisfied rather than assumed.`, cited: [ctx.ids.trace] };
+    }
     // A foreign PEP may prefix tool names (AgentCore Gateway: `<Target>___<tool>`);
     // the Record names the projection through pep.tool_name_prefix. The strip is
     // a naming map, never a policy decision: the stripped name is what the
@@ -156,9 +159,9 @@ const checks: Record<string, Check> = {
       ? ` This is declaration consistency (the ${ctx.source} decisions re-checked against the bound Record through gate.rego), not a re-run of the foreign policy set${prefix ? `; tool names were mapped through pep.tool_name_prefix "${prefix}"` : ""}.`
       : "";
     if (outside.length > 0) {
-      return { control, state: "not-satisfied", rationale: `${outside.length} of ${allowed.length} executed calls fall outside the Record on re-evaluation: ${outside.join("; ")}.${scope}`, cited: [ctx.ids.trace, ...(ctx.ids.record ? [ctx.ids.record] : [])] };
+      return { control, state: "not-satisfied", rationale: `${outside.length} of ${allowed.length} recorded allows fall outside the Record on re-evaluation: ${outside.join("; ")}.${scope}`, cited: [ctx.ids.trace, ...(ctx.ids.record ? [ctx.ids.record] : [])] };
     }
-    return { control, state: "satisfied", rationale: `${allowed.length} executed calls re-evaluated against Record ${ctx.record.declaration.name} through gate.rego; all allow again.${scope}`, cited: [ctx.ids.trace, ...(ctx.ids.record ? [ctx.ids.record] : [])] };
+    return { control, state: "satisfied", rationale: `${allowed.length} recorded allows re-evaluated against Record ${ctx.record.declaration.name} through gate.rego; all allow again.${scope}`, cited: [ctx.ids.trace, ...(ctx.ids.record ? [ctx.ids.record] : [])] };
   },
 
   "citation-guard": (ctx, control) => {
@@ -187,7 +190,7 @@ const checks: Record<string, Check> = {
       const hit = scanForSecrets({ args: d.args_redacted ?? {}, reasons: d.reasons });
       if (hit) return { control, state: "not-satisfied", rationale: `Decision ${d.call_index ?? "?"} (${d.tool}) carries a credential-shaped value (${hit}).`, cited: [ctx.ids.trace] };
     }
-    return { control, state: "satisfied", rationale: `${ctx.decisions.length} decisions scanned (redacted arguments and reasons); arguments are stored as SHA-256 plus a redacted view and no credential-shaped value is present.`, cited: [ctx.ids.trace] };
+    return { control, state: "satisfied", rationale: `${ctx.decisions.length} decisions scanned (redacted arguments and reasons); no string value at any depth matches a listed credential shape. Property names and other fields are not scanned.`, cited: [ctx.ids.trace] };
   },
 
   "policy-bound": (ctx, control) => {

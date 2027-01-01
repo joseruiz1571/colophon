@@ -90,7 +90,7 @@ A raw `{ "verdicts": [ ... ] }` Dogwood replay report is **rejected**: it has no
 | `policy_session_id` | yes | Gateway header `x-amzn-bedrock-agentcore-policy-session-id` |
 | `input` | no | tool args; hashed + redacted |
 | `determining_policies` | no | become `rule_ids`; else `DW-RULE-{n}` from `determining_rules`; else `AGENTCORE-PERMIT` / `AGENTCORE-IMPLICIT-DENY` |
-| `enforcement_mode` | no | `ENFORCE` or `LOG_ONLY` — recorded in reasons, never rewritten |
+| `enforcement_mode` | no | `ENFORCE` or `LOG_ONLY`, kept as stated. Omitted: `UNKNOWN`, never assumed to be `ENFORCE`. Any mode but `ENFORCE` is also recorded in reasons |
 | `event_kind` | no | `response` / `error` (or `history_only: true`) are skipped, matching Dogwood replay |
 
 OTEL-style `attributes["aws.agentcore.policy.*"]` overlays are accepted on the same object.
@@ -101,6 +101,7 @@ The Gateway's `policyEngineConfiguration.mode`:
 
 - **ENFORCE** — Dogwood's allow/deny is applied at the Gateway. The packet is evidence of what was blocked or permitted.
 - **LOG_ONLY** — Dogwood still evaluates; the Gateway does not block. Colophon records the *evaluated* decision (including would-deny) and names the mode in reasons. A LOG_ONLY deny is not proof the call was stopped.
+- **UNKNOWN** — the capture does not state a mode (no `mode` in the sidecar, no `enforcement_mode` on the event). The packet does not show whether the Gateway applied the decision.
 
 The signed Record should name the mode (see Declaration `pep`). Colophon does not promote LOG_ONLY to ENFORCE. The live RoE capture is ENFORCE with AWS_IAM named principal `roe-operator` (account id redacted, principal name generalized).
 

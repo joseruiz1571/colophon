@@ -4,14 +4,15 @@
  *   2. signature: manifest.sigstore.json verifies over manifest.json.
  *   3. OSCAL walk: each observation's relevant-evidence → back-matter resource
  *      → rlink href → file listed in manifest with matching SHA-256.
- *   4. trace chains re-verify.
+ *   4. evidence: each file's id, sha256 and name are the hash of its payload.
+ *   5. trace chains re-verify; Record and policy bindings are counted per trace.
  * Fails closed: no key and no identity means no verification, exit 1.
  * With --out, writes a second OSCAL AR for the verify-phase controls.
  */
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { join, relative } from "node:path";
+import { basename, join, relative } from "node:path";
 import { policySetHash, verifyPhaseControls, type ControlResult } from "../catalog/checks.ts";
-import { EvidenceStore } from "../evidence/store.ts";
+import { EvidenceStore, type EvidenceItem } from "../evidence/store.ts";
 import { buildAssessmentResults, validateOscal } from "../report/oscal.ts";
 import { readTrace, verifyTrace } from "../trace/trace.ts";
 import { loadRecord, verifyRecordHashes, type ColophonRecord } from "../schema/record.ts";
@@ -81,6 +82,28 @@ function walkOscal(dir: string, manifest: Manifest, lines: string[], failures: s
   return { resolved, unresolved };
 }
 
+/**
+ * The manifest hashes an evidence file's bytes. It does not say the id inside is
+ * the hash of the payload inside, which is what a citation by id relies on, so
+ * every item is recomputed on the way in.
+ */
+function checkEvidence(dir: string, lines: string[], failures: string[]): void {
+  const evidenceDir = join(dir, "evidence");
+  const files = existsSync(evidenceDir) ? listFiles(evidenceDir) : [];
+  const imported = new EvidenceStore();
+  let ok = 0;
+  for (const f of files) {
+    try {
+      const item = imported.add(JSON.parse(readFileSync(join(evidenceDir, f), "utf8")) as EvidenceItem);
+      if (basename(f) !== `${item.id}.json`) throw new Error(`file name is not its payload hash ${item.id}`);
+      ok++;
+    } catch (e) {
+      failures.push(`evidence: ${f}: ${(e as Error).message}`);
+    }
+  }
+  lines.push(`evidence: ${ok}/${files.length} payload ids recompute`);
+}
+
 export function verifyBundle(o: VerifyBundleOptions): VerifyOutcome {
   const lines: string[] = [];
   const failures: string[] = [];
@@ -138,6 +161,9 @@ export function verifyBundle(o: VerifyBundleOptions): VerifyOutcome {
     }
   }
 
+  // 3b. evidence ids recompute from their payloads
+  checkEvidence(o.dir, lines, failures);
+
   // 4. bundled records: hashes, signature (with the presented key/identity), and the trace's record_sha256 binding
   const recordsDir = join(o.dir, "records");
   const recordHashes = new Set<string>();
@@ -178,10 +204,12 @@ export function verifyBundle(o: VerifyBundleOptions): VerifyOutcome {
         failures.push(`trace: ${f}: ${tv.reason}`);
         continue;
       }
-      const bound = readTrace(join(traceDir, f)).filter((d) => d.record_sha256);
-      const unbound = bound.filter((d) => !recordHashes.has(d.record_sha256!));
-      if (unbound.length > 0) failures.push(`trace: ${f}: ${unbound.length} decisions carry record_sha256 ${unbound[0]!.record_sha256} which is not a verified bundled record`);
-      else lines.push(`trace: ${f} ok (${tv.lines} decisions, chain intact${tv.sealed ? ", head commitment matches" : ", NO head commitment"}${bound.length ? `, bound to verified record` : ""})`);
+      // Counted over every decision: a line that carries no record_sha256 shows as the gap between the two numbers.
+      const decisions = readTrace(join(traceDir, f));
+      const bound = decisions.filter((d) => d.record_sha256 && recordHashes.has(d.record_sha256));
+      const stray = decisions.filter((d) => d.record_sha256 && !recordHashes.has(d.record_sha256));
+      if (stray.length > 0) failures.push(`trace: ${f}: ${bound.length}/${decisions.length} decisions bound to verified record; ${stray.length} carry record_sha256 ${stray[0]!.record_sha256} which is not a verified bundled record`);
+      else lines.push(`trace: ${f} ok (${tv.lines} decisions, chain intact${tv.sealed ? ", head commitment matches" : ", NO head commitment"}, ${bound.length}/${decisions.length} decisions bound to verified record)`);
     }
   }
 
@@ -202,14 +230,13 @@ export function verifyBundle(o: VerifyBundleOptions): VerifyOutcome {
       }
       const carried = [...new Set(decisions.map((d) => d.policy_sha256).filter((h): h is string => typeof h === "string"))];
       if (carried.length === 0) {
-        // Colophon decided these and nothing names the policy: said out loud, never silent (COL-11 in the AR carries the finding).
-        const colophonPep = decisions.some((d) => d.source === "colophon-gate" || d.source === "colophon-hook");
-        if (colophonPep) lines.push(`policy: ${f}: no policy binding carried (${decisions.length} decisions without policy_sha256; see COL-11 in the assessment results)`);
+        // Nothing names the policy: said out loud, never silent (COL-11 in the AR carries the finding). A foreign PEP's decisions never carry one.
+        lines.push(`policy: ${f}: 0/${decisions.length} decisions bound to a staged policy by policy_sha256 (see COL-11 in the assessment results)`);
         continue;
       }
       const missing = carried.filter((h) => !staged.has(h));
-      if (missing.length > 0) failures.push(`policy: ${f}: ${decisions.filter((d) => missing.includes(d.policy_sha256!)).length} decisions carry policy_sha256 ${missing[0]!} which matches no file under policy/ (binding broken${staged.size ? `; staged: ${[...staged.values()].join(", ")}` : "; nothing staged"})`);
-      else lines.push(`policy: ${f}: ${decisions.filter((d) => d.policy_sha256).length} decisions bound to ${carried.map((h) => `${staged.get(h)} (sha256 ${h.slice(0, 12)}…)`).join(", ")}`);
+      if (missing.length > 0) failures.push(`policy: ${f}: ${decisions.filter((d) => d.policy_sha256 && !missing.includes(d.policy_sha256)).length}/${decisions.length} decisions bound to a staged policy; ${decisions.filter((d) => missing.includes(d.policy_sha256!)).length} carry policy_sha256 ${missing[0]!} which matches no file under policy/ (binding broken${staged.size ? `; staged: ${[...staged.values()].join(", ")}` : "; nothing staged"})`);
+      else lines.push(`policy: ${f}: ${decisions.filter((d) => d.policy_sha256).length}/${decisions.length} decisions bound to ${carried.map((h) => `${staged.get(h)} (sha256 ${h.slice(0, 12)}…)`).join(", ")}`);
     }
   }
   for (const { file, rec } of verifiedRecords) {

@@ -93,9 +93,9 @@ export function renderSummary(models: ViewModel[], o: SummaryOptions = {}): stri
   if (ok > 0) out.push(
     "<details><summary>What this proves, and what it does not</summary>",
     "",
-    "Proves: the signer named above produced these bytes; the Record was bound on every call that went through the enforcement point (the hook, in CI); those calls are recorded in this order, with the policy text in the packet, and were not edited after sealing.",
+    "Proves: the signer named above produced these bytes; the Record was bound on every call that went through the enforcement point (the hook, in CI); the decisions on those calls appear in this signed order, with the policy text in the packet, and were not edited after sealing.",
     "",
-    "Does not prove: that every action the agent took passed through the hook (a call made outside it is not seen, and a disabled hook records nothing); that the calls happened in this order; what a shell command did; whether the human saw an `ask`, or what happened after it; that the Declaration was the right policy. The trace sat unsigned on the runner until it was sealed. Custody is provable. Judgment is not.",
+    "Does not prove: that every action the agent took passed through the hook (a call made outside it is not seen, and a disabled hook records nothing); that the calls happened in this order; what a shell command did; what followed an `ask`, where the hook recorded an escalation and not whether the human saw it; that the Declaration was the right policy. The trace sat unsigned on the runner until it was sealed. Custody is provable. Judgment is not.",
     "",
     "</details>",
     "",

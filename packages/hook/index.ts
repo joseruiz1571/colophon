@@ -23,7 +23,7 @@ import { bindRecord, recordSignaturePath, type KeylessIdentity } from "../gate/s
 import { argsSha256, bindingReasons, redactArgs, type Effect, type Reason } from "../normalize/decision.ts";
 import { canonicalSha256 } from "../schema/canonical.ts";
 import type { ColophonRecord, Declaration } from "../schema/record.ts";
-import { readTrace, TraceWriter } from "../trace/trace.ts";
+import { parseTrace, snapshotTrace, TraceWriter } from "../trace/trace.ts";
 
 
 export const SOURCE = "colophon-hook";
@@ -175,7 +175,7 @@ export function runHook(raw: string, o: HookRunOptions): HookRunResult {
   }
   const sessionId = str(event?.session_id) ?? null;
   const tool = str(event?.tool_name) ?? "unknown";
-  const tracePath = sessionId ? tracePathFor(o.traceDir, sessionId) : null;
+  const tracePath = sessionId && o.traceDir ? tracePathFor(o.traceDir, sessionId) : null;
 
   try {
     if (!event || event.hook_event_name !== "PreToolUse" || !sessionId || !str(event.tool_name)) {
@@ -245,13 +245,15 @@ export function sealSession(o: SealOptions): PacketOutput {
   const tracePath = tracePathFor(o.traceDir, o.sessionId);
   if (!existsSync(tracePath)) throw new Error(`no trace for session ${o.sessionId} under ${o.traceDir} (${basename(tracePath)} missing)`);
   const record = o.keyless ? bindRecord(o.recordPath, o.pubkeyPath, o.keyless) : bindRecord(o.recordPath, o.pubkeyPath);
-  const decisions = readTrace(tracePath);
+  // One snapshot for the counts below and for the packet: a call that lands while this runs is in neither.
+  const snapshot = snapshotTrace(tracePath);
+  const decisions = parseTrace(snapshot.trace);
   const counts = { allow: 0, deny: 0, escalate: 0 };
   for (const d of decisions) counts[d.effect]++;
   const task = [
     `Claude Code session ${o.sessionId}: ${decisions.length} PreToolUse decisions by the Colophon hook (the PEP) against Record ${record.declaration.name}`,
     `(${counts.allow} allowed, ${counts.deny} refused, ${counts.escalate} escalated as ask).`,
-    "Verdicts came from gate.rego through OPA on every call; the hook rewrote no tool input. An ask records that the hook escalated the call, not that the human saw the question or what the human chose.",
+    "Verdicts came from gate.rego through OPA on every call; the hook rewrote no tool input. For an ask, the hook recorded an escalation; the packet does not show that the human saw the question or what the human chose.",
   ].join(" ");
   const selftest = selftestPathFor(o.traceDir, o.sessionId);
   return buildPacket({
@@ -261,6 +263,7 @@ export function sealSession(o: SealOptions): PacketOutput {
     task,
     outRoot: o.outRoot,
     tracePath,
+    snapshot,
     record: { path: o.recordPath, sigPath: recordSignaturePath(o.recordPath), record },
     selftestPath: existsSync(selftest) ? selftest : undefined,
     signer: o.signer,
