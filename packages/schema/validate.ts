@@ -21,6 +21,7 @@ function engine(): Ajv2020 {
   ajv.addSchema(load("declaration.schema.json"));
   ajv.addSchema(load("record.schema.json"));
   ajv.addSchema(load("decision.schema.json"));
+  ajv.addSchema(load("outcome.schema.json"));
   return ajv;
 }
 
@@ -49,6 +50,7 @@ function run(id: string, value: unknown): ValidationResult {
 export const validateDeclaration = (v: unknown) => run("https://colophon.dev/schema/declaration.schema.json", v);
 export const validateRecord = (v: unknown) => run("https://colophon.dev/schema/record.schema.json", v);
 export const validateDecision = (v: unknown) => run("https://colophon.dev/schema/decision.schema.json", v);
+export const validateOutcome = (v: unknown) => run("https://colophon.dev/schema/outcome.schema.json", v);
 
 export function formatErrors(r: ValidationResult): string {
   if (r.ok) return "ok";
