@@ -16,6 +16,8 @@ Those checks are conditional. The packet builder requires a trace head. The veri
 
 *Added after the audit (D60):* `bundle verify --replay` runs the bundled policy over the recorded inputs, once custody passes. Agreement is between a verdict, a policy and an input that the same signer signed, so it does not catch a signer who rewrites all three.
 
+*Added after the audit (D63):* `bundle sign --anchor` enters the manifest's signature in the public Rekor log, and `bundle verify --anchor` fails without a verified entry. The entry shows that this signature over this manifest existed when the log took it in. It does not date any call, and it does not show the packet was made soon after the session. It does not stop equivocation: a signer can log two incompatible histories, or log one and show another, and a verifier holding one packet sees nothing wrong. Catching that takes someone outside watching the log's checkpoints and this signer's entries; Colophon does not. Bundled Record signatures are not anchored one by one. The entry is public and permanent, and it discloses the public key and the manifest's digest. Without the flag, signing and verifying are offline and there is no outside time at all.
+
 ## Adversaries
 
 | Adversary | What they control | What survives verification |
@@ -35,7 +37,7 @@ The rows describe capabilities. An agent with write access to collector state ha
 4. **Foreign PEP → adapter.** The adapter depends on the supplied capture, join keys and metadata. A normalized denial can represent a missing verdict. `LOG_ONLY` describes a would-be decision. Declared mode and staged, possibly redacted policy text need independent confirmation from the provider.
 5. **Writer → sealer.** The same writer controls the trace and its running head. Both remain unsigned until sealing. CI separates the signing job from the agent job but carries an unsigned trace between them. A local plugin key belongs to the machine account. Processes with that account’s privileges are inside the trust boundary.
 6. **Signer → verifier.** Trust the verifier host, binaries, schemas, trust roots and signature and digest algorithms. Obtain the public key separately or pin the expected workflow identity, ref and issuer. Verify a stable, isolated copy. Treat paths, prose, policy and printed commands as untrusted input. Local signing requires no external clock or log. A transparency entry for a signature cannot date each call.
-7. **Packet → reader.** A page, PR comment, Finding export or separate verification report has its own custody. Recheck the packet. Treat it as potentially sensitive. Redaction recognizes selected shapes, and digests can reveal equality or confirm guesses.
+7. **Packet → reader.** A page, PR comment, Finding export, Proof-of-Control claim-set export or separate verification report has its own custody. Recheck the packet. Treat it as potentially sensitive. Redaction recognizes selected shapes, and digests can reveal equality or confirm guesses.
 
 ## Does NOT prove
 

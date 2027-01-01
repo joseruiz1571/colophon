@@ -115,7 +115,7 @@ The paper's log entry (its Fig. 6 and section V-E) beside a Colophon Decision:
 
 **ATI is ahead in four places.**
 
-- It signs every entry when the action happens. Colophon signs once, at seal, and the trace is chained but unsigned until then (README, "Where this sits"; Proof-of-Control 7.1.2, not met).
+- It signs every entry when the action happens. Colophon signs once, at seal, and the trace is chained but unsigned until then ([reference](reference.md), "Where this sits"; Proof-of-Control 7.1.2, not met).
 - Each entry names the acting agent and the model.
 - It checks the model, the tool and the system prompt before the agent runs. Colophon checks none of the three.
 - It has an answer for trust between organizations. Colophon has one signer and one verifier.

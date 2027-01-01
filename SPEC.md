@@ -54,7 +54,7 @@ colophon/
     bundle/      manifest, sign, verify
     adapters/    colophon-gate, claude-hook (fixture), aws-config (CloudTrail/IAM fixture), agentcore-dogwood (AgentCore+Dogwood AuthorizeAction + APPLICATION_LOGS capture; no AWS SDK)
     hook/        Colophon as a Claude Code PreToolUse hook (`colophon hook`) plus PostToolUse outcomes (`colophon hook` dispatches on hook_event_name, or `hook outcome`) and session-end `colophon seal`
-    export/      GRC Eng Club Finding v1 speaker (Decision stream → finding.schema.json; not a collector)
+    export/      GRC Eng Club Finding v1 speaker (Decision stream → finding.schema.json; not a collector); Proof-of-Control claim names over a verified packet (poc/)
     view/        `colophon view`: one static, script-free HTML page per packet (verifier output + signed content only); `colophon summary`: the Markdown PR comment (F18)
     plugin/      `colophon plugin start|hook|outcome|seal`: the Claude Code plugin's routing (state folder, keys, Record, session pin, auto-seal)
     init/        `colophon init`: a draft Declaration from Claude Code permission settings (unsigned intent; D41)
@@ -321,6 +321,22 @@ A `PostToolUse` or `PostToolUseFailure` event appends a harness-reported outcome
 | S116 | A credential-shaped tool response is redacted before it is hashed, and the raw value is not in the outcomes file. A credential-shaped `agent_id` is redacted on the Decision. A Decision that still carries one is refused before signing under COL-10. | `bun test tests/outcome.test.ts -t S116 2>&1 \| tail -5` | 0 fail; ≥ 2 pass |
 | S117 | `bundle verify` checks the outcome chain and `decision_sha256` back-references. `bypass_after_deny` and `orphaned_unmediated` are printed and do not by themselves fail verification. A lying back-reference fails. `--replay` counts only Decisions. A packet with no outcomes file prints no outcome line. A broken outcome chain is not signed. | `bun test tests/outcome.test.ts -t S117 2>&1 \| tail -5` | 0 fail; ≥ 3 pass |
 
+### F22 · Proof-of-Control claim-set export and optional log anchoring (D63)
+
+`colophon export poc <bundle> --out <file.json>` restates a verified packet's Decisions under the claim names of the Proof-of-Control evidence claim set. It is a speaker, like the Finding export: it reads a packet, writes one file beside it, and decides nothing. The file is unsigned and is not a Proof-of-Control evidence token.
+
+`--anchor` on `bundle sign` and `bundle verify` adds the public Rekor log to a local key signature. Without it both stay offline. The probes use a stand-in for the log, so nothing here shows a live entry being made.
+
+| id | claim | probe | pass |
+|---|---|---|---|
+| S118 | Each Decision becomes one claim set that has every claim name the standard requires. Each value is one the standard's schema accepts for that claim, and digests read `sha-256:<hex>`. The header says Tier 2, Self-Declared, what that tier covers, and what the file does and does not prove. The same packet gives the same bytes. | `bun test tests/export-poc.test.ts -t S118 2>&1 \| tail -5` | 0 fail; ≥ 3 pass |
+| S119 | `agent_id` and `initiating_user` are the harness's values or null, never `session_id`. A harness-reported outcome sits under the Decision it cites; one that cites none is listed apart. | `bun test tests/export-poc.test.ts -t S119 2>&1 \| tail -5` | 0 fail; ≥ 2 pass |
+| S120 | A claim is null exactly when `not_claimed` gives a reason for it. A redacted input gets no snapshot digest. A foreign Decision claims no policy, snapshot or interception point. | `bun test tests/export-poc.test.ts -t S120 2>&1 \| tail -5` | 0 fail; ≥ 2 pass |
+| S121 | A packet that does not verify is not exported: a changed byte, no key, the wrong key, half an identity or a missing bundle exits 1 and leaves an earlier output file as it was. So does a packet with no Decisions or a trace with no head, which custody alone accepts. | `bun test tests/export-poc.test.ts -t S121 2>&1 \| tail -5` | 0 fail; ≥ 2 pass |
+| S122 | The bundle is byte-identical after an export, also when `--out` is a hard link into it. `--out` inside the bundle is refused, directly or through a link. Unknown, stray, repeated, valueless and missing arguments exit 1. | `bun test tests/export-poc.test.ts -t S122 2>&1 \| tail -5` | 0 fail; ≥ 3 pass |
+| S123 | Without `--anchor`, signing passes cosign the empty service list and verifying passes `--insecure-ignore-tlog`. With it, neither is passed for the manifest, and the log entry is printed. Bundled Record signatures are checked offline either way. | `bun test tests/anchor.test.ts -t S123 2>&1 \| tail -5` | 0 fail; ≥ 2 pass |
+| S124 | `--anchor` fails closed. A log that is down, or a signature that comes back with no entry, exits 1 and leaves the earlier signature as it was. Verifying refuses a signature with no entry, or one whose entry cosign rejects. `--keyless --anchor` is refused. | `bun test tests/anchor.test.ts -t S124 2>&1 \| tail -5` | 0 fail; ≥ 3 pass |
+
 ### F9 · Club Finding export
 
 | # | Claim | Probe | Pass |
@@ -332,7 +348,7 @@ A `PostToolUse` or `PostToolUseFailure` event appends a harness-reported outcome
 | # | Claim | Probe | Pass |
 |---|---|---|---|
 | S33 | README states the one-sentence product, the design rule, a proves / does-not-prove table, exactly the two commands, and points at STATUS.md. | `grep -c 'Custody is provable. Judgment is not.' README.md; grep -c 'bun install && bun run demo' README.md; grep -c 'bundle verify' README.md; grep -c 'STATUS.md' README.md` | all ≥ 1 |
-| S34 | STATUS.md has one row per probed claim S1–S67, S80–S117 and A1–A3; every `done` row names the probe run and the session date. | `grep -cE '^\| (S[0-9]+\|A[0-9]+) ' STATUS.md` | `108` |
+| S34 | STATUS.md has one row per probed claim S1–S67, S80–S124 and A1–A3; every `done` row names the probe run and the session date. | `grep -cE '^\| (S[0-9]+\|A[0-9]+) ' STATUS.md` | `115` |
 | S35 | DECISIONS.md records only decisions made in this repo, each with a rationale; it contains no operator brief. | `grep -ci 'operator brief' DECISIONS.md; grep -c '^### ' DECISIONS.md` | `0`; ≥ 8 |
 | S36 | `bun test` passes and `bun run typecheck` exits 0. | `bun test 2>&1 \| tail -3; bun run typecheck` | 0 fail; exit 0 |
 | S37 | `.github/workflows/ci.yml` pins Bun and Cosign 3.x, runs `bun install --frozen-lockfile`, typecheck, `bun test`, `opa test`, `bun run demo`, `bun tests/probes.ts`, asserts a `*.sigstore.json` exists, and runs `bundle verify`; signing in CI is keyless with a pinned certificate identity and issuer. | `grep -E 'cosign-installer\|cosign-release\|bun-version\|frozen-lockfile\|opa test\|bun run demo\|probes.ts\|sigstore.json\|bundle verify\|certificate-identity' .github/workflows/ci.yml \| wc -l` | ≥ 9 |

@@ -323,3 +323,26 @@ The hook recorded a Decision and stopped. Nothing in the packet said which agent
 Stated limits. An outcome is the harness's own report. It does not prove the tool ran, succeeded, or was stopped, or that a human saw or approved an escalation. A `matched_escalate` outcome is the harness's report of a run after an escalation, not proof that a human saw or approved anything. The fields are not authenticated. `--replay` does not read them. Outcomes with no Decision trace are not a packet and are not sealed. Catch-up does not throw if that trace is missing, and a report that just arrived keeps the session inside the idle window.
 
 Author field says who typed (Grok); the operator asked for actor fields and harness-reported outcomes, and the separate file, the anomaly lines that do not fail verification, and never filling agent_id from session_id are the builder's choices to accept.
+
+### D63 · Proof-of-Control claim names over a packet, and a log entry on request (S118 to S124)
+Two ways to meet other tooling without changing the packet.
+
+**`export poc`** is a speaker, as `export finding` is (D26). It copies the packet, verifies the copy, reads the copy and writes one file beside the original.
+
+- **It is not a token of that standard, and says so first.** The standard signs each step and omits what it does not have. The operator asked for explicit nulls, so a reader sees the gap and its reason. A file with null claims would fail the standard's own schema.
+- **Three names fit loosely.** `chain_head` is `this_sha256`, over the whole Decision and its predecessor; the standard hashes the previous head, the snapshot and the verdict. `step_index` counts within a session, not per agent. `alg` names the algorithm of the packet's one signature, read from the key. `packages/export/poc/README.md` lists each.
+- **No digest of a redacted input.** `canonical_snapshot_hash` means what the policy evaluated. When `redaction_loss` says the recorded input differs, the claim is null.
+- **The tier is custody's.** The header says Tier 2, Self-Declared, and adds that trace completeness and the deciding policy are Tier 1, as `docs/proof-of-control.md` grades them. The export changes no grade there.
+- **Two refusals beyond custody.** `bundle verify` accepts a packet with no trace, or a trace with no head. The export refuses both.
+
+**`--anchor`** is off by default, so the demo, the tests and every offline path are as they were. Cosign 3 refuses `--tlog-upload=false` (see the signing-config entry above); offline signing is an empty service list, so anchoring means leaving that list out. The new signature is written aside and moved into place only if it carries an entry. Only the manifest's signature is anchored, since the manifest covers the Records' bytes. `--keyless --anchor` is refused, because keyless signing always enters the log.
+
+**The version.** The request was to release this as v0.2.0. That tag was published on 2026-12-07 and D59 to D63 came after it. Moving a published tag would break everyone who pinned it, the Action example included. The builder recommended v0.3.0 and the operator chose it on 2027-01-01. The package, the plugin, the marketplace entry and the Action example say `0.3.0`. The format versions inside a packet do not move (D57). The example's `@v0.3.0` resolves once the tag is pushed.
+
+**The README** went to a pitch, two commands, the table and links. Most of what was cut is in `docs/reference.md`, word for word but for one line on timestamps that `--anchor` made out of date. The sections on `init` and the Action were shortened to pointers.
+
+Checked by hand with the real cosign 3.1.3 on 2027-01-01, reading only: `bundle verify --anchor` accepts the published v0.2.0 packet, whose keyless signature has a real entry, and cosign refuses an offline key signature when asked to check the log (`0 < 1` entries).
+
+Stated limits. No live Rekor entry was made from a local key: it would be public and permanent, so that is the operator's call. The tests use a stand-in for the log, so they show which flags are passed and that failure is closed, not that Rekor accepts a local key's signature. What a log entry does not show is in `THREAT_MODEL.md`.
+
+Author field says who typed (Claude Code); the operator asked for the export, the flag, the nulls and the shorter README. The loose fits, the two extra refusals and the refusal of `--keyless --anchor` are the builder's to accept.
