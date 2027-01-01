@@ -5,7 +5,8 @@
  * reported not-satisfied by the catalog and the narrative repeats that.
  */
 import type { ControlResult, StagedPolicy } from "../catalog/checks.ts";
-import { bindingReasons, contextReasons, explanationReasons, type Decision } from "../normalize/decision.ts";
+import { ACTOR_KEYS, bindingReasons, contextReasons, explanationReasons, type Decision } from "../normalize/decision.ts";
+import type { Outcome } from "../normalize/outcome.ts";
 import type { ColophonRecord } from "../schema/record.ts";
 
 export type NarrativeInput = {
@@ -21,6 +22,8 @@ export type NarrativeInput = {
   policies?: StagedPolicy[];
   /** The enforcement mode a foreign PEP's capture states ("UNKNOWN" when it states none); undefined when no adapter evidence speaks to it. */
   observedMode?: string;
+  /** Harness-reported outcomes. Absent, or empty, and the narrative does not mention them. */
+  outcomes?: readonly Outcome[];
 };
 
 /** What a capture's enforcement mode says about whether the PEP applied its decisions. Only ENFORCE says it did. */
@@ -39,10 +42,19 @@ export function primaryArg(d: Decision): string {
   return "";
 }
 
+/** Actor fields the harness actually supplied, in a stable order. Empty when it supplied none. */
+function actorText(v: Partial<Record<(typeof ACTOR_KEYS)[number], string | undefined>>): string {
+  return ACTOR_KEYS.filter((k) => v[k]).map((k) => `${k}=${v[k]}`).join(", ");
+}
+
+export const ESCALATION_OUTCOME = "A matched_escalate outcome is the harness's report of a run after an escalation, not proof that a human saw or approved anything.";
+export const HARNESS_REPORTED = "Harness-reported outcomes are the harness's own report of what it says happened after a tool call. They are not an independent witness from an external system, and they are not Decisions.";
+
 export function buildNarrative(n: NarrativeInput): string {
   const denies = n.decisions.filter((d) => d.effect === "deny");
   const allows = n.decisions.filter((d) => d.effect === "allow");
   const escalates = n.decisions.filter((d) => d.effect === "escalate");
+  const outcomes = n.outcomes ?? [];
   const lines: string[] = [];
   lines.push(`# Colophon session packet — ${n.sessionId}`);
   lines.push("");
@@ -52,6 +64,11 @@ export function buildNarrative(n: NarrativeInput): string {
   lines.push("");
   if (n.source === "colophon-hook") {
     lines.push("Colophon was the policy enforcement point here, running as a Claude Code PreToolUse hook: every tool call it recorded was decided by `gate.rego` through OPA before the hook answered Claude Code, and the hook rewrote no tool input. Tool names are the declared projections of Claude Code's (`Write` → `fs.write`, paths relative to the session's working directory); each decision carries the Claude tool name and a hash of the full input as context. For an `ask`, the hook recorded an escalation; the packet does not show that the human saw the question or what the human chose.");
+    lines.push("");
+  }
+  const actors = n.decisions.map((d, i) => ({ i, d, text: actorText(d) })).filter((x) => x.text.length > 0);
+  if (actors.length > 0) {
+    lines.push(`Actor fields are copied from the hook input when the harness supplied them. They are not authenticated, and session_id is never written into agent_id or principal. ${actors.map((x) => `call ${x.d.call_index ?? x.i} \`${x.d.tool}\` ${x.text}`).join("; ")}.`);
     lines.push("");
   }
   const gatePolicy = (n.policies ?? []).find((p) => p.role === "gate");
@@ -114,6 +131,25 @@ export function buildNarrative(n: NarrativeInput): string {
     lines.push(`| ${d.call_index ?? ""} | \`${d.tool}\` ${primaryArg(d)} | ${d.effect} | ${d.rule_ids.join(", ")} | \`${r0?.field ?? ""}\` | ${JSON.stringify(r0?.value ?? "")} |`);
   }
   lines.push("");
+  if (outcomes.length > 0) {
+    lines.push("## Harness-reported outcomes");
+    lines.push("");
+    lines.push(HARNESS_REPORTED);
+    lines.push("");
+    lines.push("| # | tool | event | status | correlation | decision |");
+    lines.push("|---|---|---|---|---|---|");
+    outcomes.forEach((o, i) => {
+      const who = actorText(o);
+      lines.push(`| ${i + 1} | \`${o.tool}\`${who ? ` ${who}` : ""} | ${o.event} | ${o.status} | ${o.correlation_status} | ${o.decision_sha256 ? `\`${o.decision_sha256.slice(0, 12)}…\`` : ""} |`);
+    });
+    lines.push("");
+    for (const o of outcomes) {
+      if (o.correlation_status === "bypass_after_deny") lines.push(`- Anomaly: bypass_after_deny on \`${o.tool}\`${o.tool_use_id ? ` (${o.tool_use_id})` : ""}. The harness reported a run after a deny Decision. That is an integrity finding in the harness's report, not proof of what ran.`);
+      if (o.correlation_status === "orphaned_unmediated") lines.push(`- Anomaly: orphaned_unmediated on \`${o.tool}\`${o.tool_use_id ? ` (${o.tool_use_id})` : ""}. No PreToolUse Decision in this packet matches that tool_use_id.`);
+    }
+    if (outcomes.some((o) => o.correlation_status === "matched_escalate")) lines.push(`- ${ESCALATION_OUTCOME}`);
+    lines.push("");
+  }
   if (denies.length > 0) {
     lines.push("## What was refused, and why");
     lines.push("");
@@ -164,6 +200,9 @@ export function buildNarrative(n: NarrativeInput): string {
   }
   lines.push("| Every cited evidence item exists in the store with the stated hash. | That the evidence is sufficient or that the checks are the right checks. |");
   lines.push("| The catalog checks ran deterministically over this evidence. | Correctness of any human or model judgment about the agent. |");
+  if (outcomes.length > 0) {
+    lines.push("| Harness-reported outcomes, when the packet has them, are hash-chained, and each decision_sha256 cites a Decision in this packet or is an explicit anomaly. | That the harness told the truth. That a matched_escalate means a human saw or approved the call. That a reported_ok means the tool succeeded, or that a deny stopped it. |");
+  }
   lines.push("");
   lines.push("Custody is provable. Judgment is not. This packet does not prove the agent behaved well; it proves what the PEP saw, what it decided, and that nobody changed the record since.");
   lines.push("");
