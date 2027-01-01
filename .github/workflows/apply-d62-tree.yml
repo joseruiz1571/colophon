@@ -1,0 +1,33 @@
+name: apply-d62-tree
+
+on:
+  push:
+    branches: [feat/post-tool-and-actor-id]
+    paths:
+      - .github/workflows/apply-d62-tree.yml
+
+permissions:
+  contents: write
+
+jobs:
+  apply:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: feat/post-tool-and-actor-id
+          token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Apply the staged D62 patch and remove the staging files
+        run: |
+          set -euo pipefail
+          cat .github/d62/part1.patch .github/d62/part2.patch .github/d62/part3.patch .github/d62/part4.patch > /tmp/d62.patch
+          git apply /tmp/d62.patch
+          git add DECISIONS.md SPEC.md tests/probes.ts
+          git update-index --chmod=+x plugin/bin/colophon-plugin.sh
+          git rm -f .github/workflows/apply-d62-tree.yml .github/d62/part1.patch .github/d62/part2.patch .github/d62/part3.patch .github/d62/part4.patch
+          rmdir .github/d62 || true
+          git config user.name "Jose Ruiz-Vazquez"
+          git config user.email "3907484+joseruiz1571@users.noreply.github.com"
+          git commit -m "Finish the D62 tree: decisions, spec, and S111-S117 probes"
+          git push origin HEAD:feat/post-tool-and-actor-id
