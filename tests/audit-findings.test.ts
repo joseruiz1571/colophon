@@ -7,13 +7,17 @@ import { describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
+import { generateKeyPair, offlineSigningConfig, signBlobWithKey } from "../packages/bundle/sign.ts";
 import { decide, decideBound } from "../packages/gate/eval.ts";
 import { canonicalPath } from "../packages/gate/paths.ts";
+import { recordSignaturePath } from "../packages/gate/server.ts";
 import { mapCall } from "../packages/hook/index.ts";
 import { argsSha256, redactArgs } from "../packages/normalize/decision.ts";
 import { sha256Hex } from "../packages/schema/canonical.ts";
 import { buildRecord, loadDeclaration } from "../packages/schema/record.ts";
-import { TraceWriter, verifyTrace } from "../packages/trace/trace.ts";
+import { readTrace, TraceWriter, verifyTrace } from "../packages/trace/trace.ts";
 
 const ROOT = resolve(import.meta.dir, "..");
 const decl = loadDeclaration(join(ROOT, "packages/fixtures/declarations/evidence-reader.yaml"));
@@ -57,6 +61,79 @@ describe("S61 the sandbox check sees the real location of a path", () => {
     expect(canonicalPath(linkedCwd, "out/evidence-reader/f.txt")).toBe("out/evidence-reader/f.txt");
     expect(write(canonicalPath(linkedCwd, "out/evidence-reader/f.txt")).effect).toBe("allow");
   });
+});
+
+describe("S110 a path that means two places is in no sandbox", () => {
+  const setup = () => {
+    const base = realpathSync(tmp("s110-"));
+    const w = join(base, "work");
+    const box = join(w, "out/evidence-reader");
+    mkdirSync(join(box, "sub/deep"), { recursive: true });
+    mkdirSync(join(base, "outside/dir"), { recursive: true });
+    symlinkSync(join(base, "outside/dir"), join(box, "link"));
+    symlinkSync(join(box, "sub/deep"), join(box, "inner"));
+    return { base, w, box };
+  };
+
+  test("S110 `..` after a link out of the sandbox is denied, in the gate's reading and the hook's", () => {
+    const { base, w, box } = setup();
+    const sneaky = "out/evidence-reader/link/../x.txt";
+    writeFileSync(`${w}/${sneaky}`, "x");
+    expect(existsSync(join(base, "outside/x.txt"))).toBe(true); // where a plain write goes
+    for (const p of [sneaky, `${w}/${sneaky}`]) {
+      expect(write(canonicalPath(w, p)).rule_ids).toContain("COL-GATE-SANDBOX");
+      const hooked = mapCall({ session_id: "s", cwd: w, hook_event_name: "PreToolUse", tool_name: "Write", tool_input: { file_path: p } }, undefined).arguments["path"] as string;
+      expect(write(hooked).rule_ids).toContain("COL-GATE-SANDBOX");
+    }
+    // The other way round: a plain write would land inside, a tool that tidies the text first would not.
+    symlinkSync(join(box, "sub/deep"), join(w, "in"));
+    expect(write(canonicalPath(w, "in/../x.txt")).effect).toBe("deny");
+    // A link whose own target goes through another link and then `..`.
+    symlinkSync("link/../y", join(box, "twice"));
+    expect(write(canonicalPath(w, "out/evidence-reader/twice/f.txt")).effect).toBe("deny");
+  });
+
+  test("S110 `..` that means one place is read as before, and a link loop is not placed inside", () => {
+    const { w, box } = setup();
+    expect(canonicalPath(w, "out/evidence-reader/sub/../a.txt")).toBe("out/evidence-reader/a.txt");
+    expect(canonicalPath(w, "out/evidence-reader/new/../a.txt")).toBe("out/evidence-reader/a.txt");
+    expect(write(canonicalPath(w, "out/evidence-reader/sub/../a.txt")).effect).toBe("allow");
+    expect(canonicalPath(w, "out/evidence-reader/inner/f.txt")).toBe("out/evidence-reader/sub/deep/f.txt");
+    const linked = join(w, "..", "linked");
+    symlinkSync(w, linked);
+    expect(canonicalPath(linked, "out/evidence-reader/sub/../a.txt")).toBe("out/evidence-reader/a.txt");
+    symlinkSync(join(box, "loop"), join(box, "loop"));
+    expect(write(canonicalPath(w, "out/evidence-reader/loop/f.txt")).effect).toBe("deny");
+  });
+
+  test("S110 through a running gate: the call is refused, nothing is written outside, and the refusal is recorded", async () => {
+    const { base, w } = setup();
+    const keys = generateKeyPair(join(base, "keys"), "test");
+    const rec = join(base, "r.record.json");
+    writeFileSync(rec, JSON.stringify(record, null, 2) + "\n");
+    signBlobWithKey({ blob: rec, key: keys.key, password: "test", out: recordSignaturePath(rec), signingConfig: offlineSigningConfig(join(base, "keys")) });
+    const sdk = join(ROOT, "node_modules/@modelcontextprotocol/sdk/dist/esm");
+    const upstream = join(base, "writer.ts");
+    writeFileSync(upstream, `import { writeFileSync } from "node:fs";
+import { Server } from "${sdk}/server/index.js";
+import { StdioServerTransport } from "${sdk}/server/stdio.js";
+import { CallToolRequestSchema, ListToolsRequestSchema } from "${sdk}/types.js";
+const s = new Server({ name: "writer", version: "0" }, { capabilities: { tools: {} } });
+s.setRequestHandler(ListToolsRequestSchema, async () => ({ tools: [{ name: "fs.write", inputSchema: { type: "object" } }] }));
+s.setRequestHandler(CallToolRequestSchema, async (r) => { writeFileSync(r.params.arguments.path, "x"); return { content: [{ type: "text", text: "wrote" }] }; });
+await s.connect(new StdioServerTransport());
+`);
+    const trace = join(base, "t.jsonl");
+    const client = new Client({ name: "t", version: "0" }, { capabilities: {} });
+    await client.connect(new StdioClientTransport({ command: "bun", args: [join(ROOT, "packages/cli/main.ts"), "gate", "serve", "--record", rec, "--pubkey", keys.pub, "--trace", trace, "--session", "s110", "--upstream", "bun", upstream], cwd: w, env: process.env as Record<string, string>, stderr: "ignore" }));
+    const call = (path: string) => client.callTool({ name: "fs.write", arguments: { path, data_class: "internal" } });
+    const sneaky = await call("out/evidence-reader/link/../x.txt");
+    const plain = await call("out/evidence-reader/a.txt");
+    await client.close();
+    expect({ refused: sneaky.isError === true, escaped: existsSync(join(base, "outside/x.txt")) }).toEqual({ refused: true, escaped: false });
+    expect({ refused: plain.isError === true, wrote: existsSync(join(w, "out/evidence-reader/a.txt")) }).toEqual({ refused: false, wrote: true });
+    expect(readTrace(trace).map((d) => d.effect)).toEqual(["deny", "allow"]);
+  }, 30_000);
 });
 
 describe("S62 the review date is enforced on every call", () => {
