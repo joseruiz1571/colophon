@@ -20,6 +20,22 @@ export function opaBinary(): string {
   return process.env["COLOPHON_OPA_BIN"] ?? "opa";
 }
 
+const versions = new Map<string, string | undefined>();
+
+/** The engine's own version string, asked once per process. Undefined when it cannot be read; the caller records nothing rather than a guess. */
+export function opaVersion(): string | undefined {
+  const bin = opaBinary();
+  if (!versions.has(bin)) {
+    const r = spawnSync(bin, ["version"], { encoding: "utf8", timeout: 5_000 });
+    versions.set(bin, r.status === 0 ? parseOpaVersion(r.stdout) : undefined);
+  }
+  return versions.get(bin);
+}
+
+export function parseOpaVersion(stdout: string): string | undefined {
+  return /^Version: (\S+)$/m.exec(stdout)?.[1];
+}
+
 /** Evaluate `query` against `policyPath` with `input`. Throws OpaError on any failure or undefined result. */
 export function opaEval(policyPath: string, input: unknown, query: string): unknown {
   const bin = opaBinary();

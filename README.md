@@ -146,7 +146,9 @@ bundle/
   session.json
 ```
 
-`colophon bundle verify` walks manifest → signature → OSCAL rlinks → files → hashes → trace chains, and with `--out` writes a second OSCAL AR for the two verify-phase controls (manifest completeness, signature) outside the bundle, because a bundle cannot attest to its own signature.
+`colophon bundle verify` walks manifest → signature → OSCAL rlinks → files → hashes → trace chains, and with `--out` writes a second OSCAL AR for the verify-phase controls (manifest completeness, signature, and replay when asked) outside the bundle, because a bundle cannot attest to its own signature.
+
+`--replay` adds one question: does the policy text in the packet, run over the recorded inputs, give the recorded verdicts? It runs only after custody passes, needs `opa`, and exits 0 only if every Decision agrees (COL-12). It says nothing about whether an input was true, a verdict was enforced or a call ran. A foreign PEP's packet cannot be replayed and exits 1 (S100 to S109, D60).
 
 ## Read a packet in a browser
 

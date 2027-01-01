@@ -30,6 +30,26 @@
     "call_index": { "type": "integer", "minimum": 0 },
     "record_sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
     "policy_sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$", "description": "Optional. SHA-256 of the bytes of the policy file that produced this verdict (gate.rego for a Colophon PEP). The packet stages that file under policy/ and bundle verify asserts the hash matches it." },
+    "as_of": { "type": "string", "format": "date-time", "pattern": "Z$", "description": "Optional. UTC instant taken before the policy engine was called and passed to it as context.as_of." },
+    "evaluated_input": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["call", "context"],
+      "description": "Optional. The policy input the engine received, without the Record (record_sha256 names it). Arguments are redacted like args_redacted; redaction_loss lists every difference.",
+      "properties": {
+        "call": { "type": "object", "additionalProperties": false, "required": ["name", "arguments"], "properties": { "name": { "type": "string", "minLength": 1 }, "arguments": { "type": "object" } } },
+        "context": { "type": "object", "additionalProperties": false, "required": ["session_id", "call_index", "as_of"], "properties": { "session_id": { "type": "string" }, "call_index": { "type": "integer", "minimum": 0 }, "as_of": { "type": "string", "format": "date-time", "pattern": "Z$" } } }
+      }
+    },
+    "projection_version": { "type": "string", "minLength": 1, "description": "Optional. Which projection of the call evaluated_input holds." },
+    "opa_version": { "type": "string", "minLength": 1, "description": "Optional. Version the policy engine reported." },
+    "query": { "type": "string", "minLength": 1, "description": "Optional. The query the verdict is the answer to." },
+    "redaction_loss": {
+      "type": "array",
+      "minItems": 1,
+      "description": "Optional. Every place evaluated_input differs from what the engine received, as a JSON Pointer into evaluated_input.",
+      "items": { "type": "object", "additionalProperties": false, "required": ["path", "kind"], "properties": { "path": { "type": "string", "pattern": "^/" }, "kind": { "type": "string", "enum": ["credential", "truncated"] } } }
+    },
     "ts": { "type": "string", "format": "date-time" },
     "prev_sha256": { "type": ["string", "null"], "pattern": "^[0-9a-f]{64}$" },
     "this_sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" }

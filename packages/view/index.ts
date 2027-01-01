@@ -14,7 +14,7 @@
  * attributes whose values come from the packet, so this file names no effect
  * (S11) and no control state.
  */
-import { existsSync, readFileSync, realpathSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, join, resolve, sep } from "node:path";
 import { hashFile, MANIFEST, type Manifest } from "../bundle/manifest.ts";
@@ -250,20 +250,4 @@ ${disclaimer}
 </body>
 </html>
 `;
-}
-
-/** The real location a path will have: the nearest ancestor that exists, resolved through symlinks and the filesystem's own spelling, plus the part not yet created. */
-function realTarget(p: string): string {
-  let head = resolve(p);
-  const tail: string[] = [];
-  while (!existsSync(head) && dirname(head) !== head) {
-    tail.unshift(basename(head));
-    head = dirname(head);
-  }
-  return join(realpathSync.native(head), ...tail);
-}
-
-/** True when `out` would land inside the bundle, which would add an unlisted file and break the manifest. Compared by real location, so a symlink or a differently-cased spelling of the bundle does not get past it. */
-export function outInsideBundle(dir: string, out: string): boolean {
-  return (realTarget(out) + sep).startsWith(realTarget(dir) + sep);
 }

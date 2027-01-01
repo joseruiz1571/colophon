@@ -17,7 +17,8 @@ import { runHook, sealSession } from "../packages/hook/index.ts";
 import { buildRecord, loadDeclaration } from "../packages/schema/record.ts";
 import { sha256Hex } from "../packages/schema/canonical.ts";
 import { readTrace } from "../packages/trace/trace.ts";
-import { buildViewModel, esc, limitsFromNarrative, outInsideBundle, readPacket, renderView, type ViewModel } from "../packages/view/index.ts";
+import { outInsideBundle } from "../packages/bundle/manifest.ts";
+import { buildViewModel, esc, limitsFromNarrative, readPacket, renderView, type ViewModel } from "../packages/view/index.ts";
 
 const FIX = resolve(import.meta.dir, "../packages/fixtures");
 const CLI = resolve(import.meta.dir, "../packages/cli/main.ts");

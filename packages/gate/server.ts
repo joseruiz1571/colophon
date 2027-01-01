@@ -21,6 +21,7 @@ import { loadRecord, verifyRecordHashes, type ColophonRecord } from "../schema/r
 import { TraceWriter } from "../trace/trace.ts";
 import { decideBound, selfTest } from "./eval.ts";
 import { canonicalPath } from "./paths.ts";
+import { replayFields } from "./projection.ts";
 
 export type GateOptions = {
   recordPath: string;
@@ -117,15 +118,17 @@ export async function runGate(opts: GateOptions): Promise<void> {
   server.setRequestHandler(CallToolRequestSchema, async (req) => {
     const name = req.params.name;
     const argsIn = (req.params.arguments ?? {}) as Record<string, unknown>;
-    const context = { session_id: opts.sessionId, call_index: callIndex++ };
+    const context = { session_id: opts.sessionId, call_index: callIndex++, as_of: new Date().toISOString() };
     // The policy sees the real location of a path, not the string the agent sent
     // (S61); the Decision and the upstream call keep the arguments as sent.
     const rawPath = argsIn["path"];
     const canonical = typeof rawPath === "string" ? canonicalPath(undefined, rawPath) : undefined;
     const policyArgs = canonical !== undefined ? { ...argsIn, path: canonical } : argsIn;
     // Verdict and policy hash come from one read of the policy file (S64), and
-    // the review date is checked by the policy on every call (S62).
-    const { verdict, policy_sha256: policyHash } = decideBound(record, { name, arguments: policyArgs }, context);
+    // the review date is checked by the policy on every call (S62), at the
+    // instant recorded as as_of (S100).
+    const call = { name, arguments: policyArgs };
+    const { verdict, policy_sha256: policyHash, evaluated } = decideBound(record, call, context);
     const resolvedNote = canonical !== undefined && canonical !== rawPath ? [{ field: "path.canonical", value: canonical, role: "context" as const }] : [];
     trace.append({
       source: "colophon-gate",
@@ -139,6 +142,7 @@ export async function runGate(opts: GateOptions): Promise<void> {
       call_index: context.call_index,
       record_sha256: record.canonical_sha256,
       ...(policyHash ? { policy_sha256: policyHash } : {}),
+      ...(evaluated ? replayFields(call, context) : {}),
       ts: new Date().toISOString(),
     });
     if (verdict.effect !== "allow") {

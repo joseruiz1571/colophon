@@ -4,8 +4,8 @@
  * The signature artifact (manifest.sigstore.json) is the only file exempt
  * from listing, because it is produced after the manifest and covers it.
  */
-import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
-import { join, relative } from "node:path";
+import { cpSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, readlinkSync, realpathSync, statSync, writeFileSync } from "node:fs";
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { canonicalSha256, sha256Hex } from "../schema/canonical.ts";
 
 export const MANIFEST = "manifest.json";
@@ -89,4 +89,50 @@ export function checkManifest(root: string): ManifestCheck {
   const root_sha256 = canonicalSha256(manifest.files);
   if (root_sha256 !== manifest.root_sha256) return { ok: false, file: MANIFEST, reason: `root_sha256 mismatch: manifest ${manifest.root_sha256}, computed ${root_sha256}` };
   return { ok: true, files: manifest.files.length };
+}
+
+const MAX_LINK_HOPS = 40;
+
+/**
+ * Where a write to `p` would land, walked one component at a time as the
+ * filesystem does: a link is followed even when its target does not exist yet,
+ * and `..` goes up from where the link led, not from where it was written.
+ */
+function writeTarget(p: string): string {
+  const todo = (isAbsolute(p) ? p : `${process.cwd()}/${p}`).split("/");
+  let at = "/";
+  let hops = 0;
+  while (todo.length > 0) {
+    const part = todo.shift()!;
+    if (part === "" || part === ".") continue;
+    if (part === "..") {
+      at = dirname(at);
+      continue;
+    }
+    const next = join(at, part);
+    if (lstatSync(next, { throwIfNoEntry: false })?.isSymbolicLink()) {
+      if (++hops > MAX_LINK_HOPS) throw new BundleError(`${p}: too many symbolic links`, p);
+      const to = readlinkSync(next);
+      if (isAbsolute(to)) at = "/";
+      todo.unshift(...to.split("/"));
+    } else at = next;
+  }
+  // Nothing in `at` is a link now; this only takes the filesystem's own spelling of the part that exists.
+  const tail: string[] = [];
+  while (!existsSync(at)) {
+    tail.unshift(basename(at));
+    at = dirname(at);
+  }
+  return join(realpathSync.native(at), ...tail);
+}
+
+/**
+ * True when `out` would land inside the bundle, which would add an unlisted
+ * file and break the manifest. Compared by real location, so a symlink or a
+ * differently-cased spelling of the bundle does not get past it. Both readings
+ * of `..` are checked, because some callers normalize the text of a path first.
+ */
+export function outInsideBundle(dir: string, out: string): boolean {
+  const root = writeTarget(dir) + sep;
+  return [out, resolve(out)].some((p) => (writeTarget(p) + sep).startsWith(root));
 }

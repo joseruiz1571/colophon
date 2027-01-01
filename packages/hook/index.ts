@@ -19,6 +19,7 @@ import { basename, isAbsolute, join, relative, resolve } from "node:path";
 import { buildPacket, type PacketOutput, type Signer } from "../cli/packet.ts";
 import { decideBound, failClosedDeny, selfTest, type Verdict } from "../gate/eval.ts";
 import { canonicalPath } from "../gate/paths.ts";
+import { replayFields } from "../gate/projection.ts";
 import { bindRecord, recordSignaturePath, type KeylessIdentity } from "../gate/server.ts";
 import { argsSha256, bindingReasons, redactArgs, type Effect, type Reason } from "../normalize/decision.ts";
 import { canonicalSha256 } from "../schema/canonical.ts";
@@ -193,8 +194,10 @@ export function runHook(raw: string, o: HookRunOptions): HookRunResult {
       writeFileSync(selftestPathFor(o.traceDir, sessionId), JSON.stringify({ record_sha256: record.canonical_sha256, ...st }, null, 2) + "\n");
     }
     const call = mapCall(event, record.declaration.defaults);
-    const context = { session_id: sessionId, call_index: trace.length };
-    const { verdict, policy_sha256: policyHash } = decideBound(record, { name: call.name, arguments: call.arguments }, context, o.policyPath, true);
+    // One instant, taken before OPA runs: the policy judges the review date at it and the Decision records it (S100).
+    const context = { session_id: sessionId, call_index: trace.length, as_of: now().toISOString() };
+    const asked = { name: call.name, arguments: call.arguments };
+    const { verdict, policy_sha256: policyHash, evaluated } = decideBound(record, asked, context, o.policyPath, true);
     trace.append({
       source: SOURCE,
       effect: verdict.effect,
@@ -207,6 +210,7 @@ export function runHook(raw: string, o: HookRunOptions): HookRunResult {
       call_index: context.call_index,
       record_sha256: record.canonical_sha256,
       ...(policyHash ? { policy_sha256: policyHash } : {}),
+      ...(evaluated ? replayFields(asked, context) : {}),
       ts: now().toISOString(),
     });
     return { output: toOutput(verdict), verdict, sessionId, tracePath, tool: call.name };

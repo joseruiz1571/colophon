@@ -4,6 +4,12 @@ Each entry names the SPEC sections, claims and decisions behind it. STATUS.md sa
 
 ## Unreleased
 
+Verdict replay (SPEC F20, S100 to S109, D60).
+
+- `bundle verify --replay` runs the packet's own policy over its recorded inputs, after custody passes, and exits 0 only if every verdict agrees (COL-12). Without the flag nothing changes and OPA is not launched.
+- Decisions from the gate and the hook now record `as_of`, `evaluated_input`, `projection_version`, `opa_version`, `query` and, when needed, `redaction_loss`. Older packets still verify; under `--replay` they read `legacy-incomplete`.
+- `bundle verify --out` refuses a directory inside the bundle.
+
 Hardening from the adversarial audit of 2026-12-31 (SPEC F19, S93 to S99, D59; `THREAT_MODEL.md`).
 
 - A packet is built from one locked snapshot of the trace, so a call that lands during sealing cannot put one trace in the packet and another in its assessment.

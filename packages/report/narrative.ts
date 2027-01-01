@@ -139,7 +139,7 @@ export function buildNarrative(n: NarrativeInput): string {
   lines.push("|---|---|---|---|");
   for (const r of n.results) lines.push(`| ${r.control.id} | ${r.control.title} | **${r.state}** | ${r.rationale.replace(/\|/g, "\\|")} |`);
   lines.push("");
-  lines.push("Verify-phase controls (COL-08 manifest completeness, COL-09 signature) are evaluated by `colophon bundle verify` after this bundle is signed; a bundle cannot attest to its own signature.");
+  lines.push("Verify-phase controls (COL-08 manifest completeness, COL-09 signature, and COL-12 verdict replay when `--replay` is given) are evaluated by `colophon bundle verify` after this bundle is signed; a bundle cannot attest to its own signature.");
   lines.push("");
   lines.push("## What this packet proves, and what it does not");
   lines.push("");
@@ -156,7 +156,7 @@ export function buildNarrative(n: NarrativeInput): string {
   const boundByDecisions = n.decisions.length > 0 && (gatePolicy ? unboundToGate.length === 0 : declaredPolicies.length > 0 && (n.policies ?? []).filter((p) => p.role === "declared").length === declaredPolicies.length);
   const policyBound = col11 ? col11.state === "satisfied" : boundByDecisions;
   if (policyBound) {
-    lines.push("| Each verdict is bound, by hash, to the policy text staged in this packet under `policy/`. | That the verdicts were re-evaluated against that text at verification time; the control results are the build-time results, attributable to that text. |");
+    lines.push("| Each verdict is bound, by hash, to the policy text staged in this packet under `policy/`. | That the verdicts were re-evaluated against that text at verification time; the control results are the build-time results, attributable to that text. `bundle verify --replay` re-evaluates a Colophon PEP's verdicts. |");
   } else if ((n.policies ?? []).length > 0) {
     lines.push("| (Policy text is staged under `policy/`, but not every verdict is bound to it; COL-11 reads not-satisfied.) | Which policy text produced the unbound verdicts. |");
   } else {
