@@ -7,16 +7,22 @@
  *   4. evidence: each file's id, sha256 and name are the hash of its payload.
  *   5. trace chains re-verify; Record and policy bindings are counted per trace.
  * Fails closed: no key and no identity means no verification, exit 1.
+ * With --replay, all of that runs first on a private copy of the bundle; only if
+ * it passes is the staged policy run over the recorded inputs (COL-12).
  * With --out, writes a second OSCAL AR for the verify-phase controls.
  */
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { basename, join, relative } from "node:path";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { basename, dirname, join, relative } from "node:path";
 import { policySetHash, verifyPhaseControls, type ControlResult } from "../catalog/checks.ts";
 import { EvidenceStore, type EvidenceItem } from "../evidence/store.ts";
 import { buildAssessmentResults, validateOscal } from "../report/oscal.ts";
 import { readTrace, verifyTrace } from "../trace/trace.ts";
 import { loadRecord, verifyRecordHashes, type ColophonRecord } from "../schema/record.ts";
-import { checkManifest, hashFile, listFiles, MANIFEST, SIGNATURE, type Manifest } from "./manifest.ts";
+import { sha256Hex } from "../schema/canonical.ts";
+import type { ReplayLimits } from "../policy/isolated.ts";
+import { checkManifest, hashFile, listFiles, MANIFEST, outInsideBundle, SIGNATURE, type Manifest } from "./manifest.ts";
+import { replayVerdicts, type ReplayOutcome, type ReplayTrace, type StagedPolicyFile } from "./replay.ts";
 import { SignError, verifyBlob } from "./sign.ts";
 
 export type VerifyBundleOptions = {
@@ -25,9 +31,13 @@ export type VerifyBundleOptions = {
   certIdentityRegexp?: string;
   oidcIssuer?: string;
   out?: string;
+  /** Also run the staged policy over the recorded inputs (COL-12). Off, OPA is never launched. */
+  replay?: boolean;
+  replayLimits?: ReplayLimits;
 };
 
-export type VerifyOutcome = { ok: boolean; lines: string[]; failures: string[]; rlinks: { resolved: number; unresolved: number } };
+/** `ok` is the whole answer: custody, and replay when it was asked for. `failures` are never replay results, so the two stay apart. */
+export type VerifyOutcome = { ok: boolean; replay?: ReplayOutcome; lines: string[]; failures: string[]; rlinks: { resolved: number; unresolved: number } };
 
 function walkOscal(dir: string, manifest: Manifest, lines: string[], failures: string[]): { resolved: number; unresolved: number } {
   const arPath = join(dir, "report", "assessment-results.json");
@@ -104,7 +114,31 @@ function checkEvidence(dir: string, lines: string[], failures: string[]): void {
   lines.push(`evidence: ${ok}/${files.length} payload ids recompute`);
 }
 
+/** A private copy of every file the bundle holds, so custody and replay read the same bytes whatever happens to the original meanwhile. */
+function copyBundle(from: string): string {
+  const to = mkdtempSync(join(tmpdir(), "colophon-verify-"));
+  for (const f of listFiles(from)) {
+    mkdirSync(dirname(join(to, f)), { recursive: true });
+    writeFileSync(join(to, f), readFileSync(join(from, f)), { mode: 0o600 });
+  }
+  return to;
+}
+
 export function verifyBundle(o: VerifyBundleOptions): VerifyOutcome {
+  const refuse = (why: string): VerifyOutcome => ({ ok: false, lines: [], failures: [why], rlinks: { resolved: 0, unresolved: 0 } });
+  if (!existsSync(o.dir)) return refuse(`bundle directory not found: ${o.dir}`);
+  if (o.out && outInsideBundle(o.dir, o.out)) return refuse(`${o.out}: refusing to write the report inside the bundle; an unlisted file would break its manifest`);
+  if (!o.replay) return verifyAt(o, o.dir);
+  const copy = copyBundle(o.dir);
+  try {
+    return verifyAt(o, copy);
+  } finally {
+    rmSync(copy, { recursive: true, force: true });
+  }
+}
+
+/** `dir` is what is read; `o.dir` is only the name the report gives it. */
+function verifyAt(o: VerifyBundleOptions, dir: string): VerifyOutcome {
   const lines: string[] = [];
   const failures: string[] = [];
   const results: ControlResult[] = [];
@@ -113,12 +147,10 @@ export function verifyBundle(o: VerifyBundleOptions): VerifyOutcome {
   const sigControl = controls.find((c) => c.check === "signature-verifies")!;
   const store = new EvidenceStore();
 
-  if (!existsSync(o.dir)) return { ok: false, lines, failures: [`bundle directory not found: ${o.dir}`], rlinks: { resolved: 0, unresolved: 0 } };
-
   // 1. manifest
-  const mc = checkManifest(o.dir);
-  const manifestFile = join(o.dir, MANIFEST);
-  const manifestEvidence = existsSync(manifestFile) ? store.put("bundle-verify", "manifest", { path: MANIFEST, ...hashFile(manifestFile), files: listFiles(o.dir).length }) : null;
+  const mc = checkManifest(dir);
+  const manifestFile = join(dir, MANIFEST);
+  const manifestEvidence = existsSync(manifestFile) ? store.put("bundle-verify", "manifest", { path: MANIFEST, ...hashFile(manifestFile), files: listFiles(dir).length }) : null;
   if (mc.ok) {
     lines.push(`manifest: ok (${mc.files} files)`);
     results.push({ control: manifestControl, state: "satisfied", rationale: `${mc.files} files listed; every hash and size matches; no unlisted files; root_sha256 recomputes.`, cited: manifestEvidence ? [manifestEvidence.id] : [] });
@@ -128,7 +160,7 @@ export function verifyBundle(o: VerifyBundleOptions): VerifyOutcome {
   }
 
   // 2. signature (fail closed when no verification material was presented)
-  const sigFile = join(o.dir, SIGNATURE);
+  const sigFile = join(dir, SIGNATURE);
   let sigEvidenceId: string | undefined;
   if (existsSync(sigFile)) sigEvidenceId = store.put("bundle-verify", "signature", { path: SIGNATURE, ...hashFile(sigFile) }).id;
   if (!o.pubkey && !(o.certIdentityRegexp && o.oidcIssuer)) {
@@ -155,17 +187,17 @@ export function verifyBundle(o: VerifyBundleOptions): VerifyOutcome {
   if (existsSync(manifestFile)) {
     try {
       const manifest = JSON.parse(readFileSync(manifestFile, "utf8")) as Manifest;
-      rlinks = walkOscal(o.dir, manifest, lines, failures);
+      rlinks = walkOscal(dir, manifest, lines, failures);
     } catch (e) {
       failures.push(`oscal walk failed: ${(e as Error).message}`);
     }
   }
 
   // 3b. evidence ids recompute from their payloads
-  checkEvidence(o.dir, lines, failures);
+  checkEvidence(dir, lines, failures);
 
   // 4. bundled records: hashes, signature (with the presented key/identity), and the trace's record_sha256 binding
-  const recordsDir = join(o.dir, "records");
+  const recordsDir = join(dir, "records");
   const recordHashes = new Set<string>();
   const verifiedRecords: { file: string; rec: ColophonRecord }[] = [];
   if (existsSync(recordsDir)) {
@@ -180,7 +212,7 @@ export function verifyBundle(o: VerifyBundleOptions): VerifyOutcome {
         }
         const rsig = rp.replace(/\.record\.json$/, ".record.sigstore.json");
         if (!existsSync(rsig)) {
-          failures.push(`record: ${f}: signature ${relative(o.dir, rsig)} missing`);
+          failures.push(`record: ${f}: signature ${relative(dir, rsig)} missing`);
           continue;
         }
         if (o.pubkey) verifyBlob({ blob: rp, bundle: rsig, pubkey: o.pubkey });
@@ -196,7 +228,8 @@ export function verifyBundle(o: VerifyBundleOptions): VerifyOutcome {
   }
 
   // 5. traces: chain, head, and (for gate traces) binding to a bundled record
-  const traceDir = join(o.dir, "trace");
+  const traceDir = join(dir, "trace");
+  const replayable: ReplayTrace[] = [];
   if (existsSync(traceDir)) {
     for (const f of listFiles(traceDir).filter((p) => p.endsWith(".jsonl"))) {
       const tv = verifyTrace(join(traceDir, f));
@@ -206,6 +239,7 @@ export function verifyBundle(o: VerifyBundleOptions): VerifyOutcome {
       }
       // Counted over every decision: a line that carries no record_sha256 shows as the gap between the two numbers.
       const decisions = readTrace(join(traceDir, f));
+      replayable.push({ file: f, sealed: tv.sealed, decisions });
       const bound = decisions.filter((d) => d.record_sha256 && recordHashes.has(d.record_sha256));
       const stray = decisions.filter((d) => d.record_sha256 && !recordHashes.has(d.record_sha256));
       if (stray.length > 0) failures.push(`trace: ${f}: ${bound.length}/${decisions.length} decisions bound to verified record; ${stray.length} carry record_sha256 ${stray[0]!.record_sha256} which is not a verified bundled record`);
@@ -217,9 +251,17 @@ export function verifyBundle(o: VerifyBundleOptions): VerifyOutcome {
   //     policy a bundled Record declares, must be a file under policy/ with
   //     that exact hash. Reported on its own line so a swapped policy fails on
   //     the binding, not only on the manifest.
-  const policyDir = join(o.dir, "policy");
+  const policyDir = join(dir, "policy");
   const staged = new Map<string, string>();
-  if (existsSync(policyDir)) for (const f of listFiles(policyDir)) staged.set(hashFile(join(policyDir, f)).sha256, `policy/${f}`);
+  const policyFiles = new Map<string, StagedPolicyFile>();
+  if (existsSync(policyDir)) {
+    for (const f of listFiles(policyDir)) {
+      const bytes = readFileSync(join(policyDir, f));
+      const sha256 = sha256Hex(bytes);
+      staged.set(sha256, `policy/${f}`);
+      policyFiles.set(sha256, { path: `policy/${f}`, sha256, bytes });
+    }
+  }
   if (existsSync(traceDir)) {
     for (const f of listFiles(traceDir).filter((p) => p.endsWith(".jsonl"))) {
       let decisions;
@@ -255,7 +297,17 @@ export function verifyBundle(o: VerifyBundleOptions): VerifyOutcome {
     lines.push(`policy: ${file}: ${declared.length} declared policies staged with matching hashes (${declared.map((p) => p.id).join(", ")})${setHash ? "; policy_set_hash recomputes" : ""}`);
   }
 
-  // 6. verification AR outside the bundle
+  // 6. replay, only on request and only over what the checks above passed
+  let replay: ReplayOutcome | undefined;
+  if (o.replay) {
+    replay = replayVerdicts({ custody: failures.length === 0, traces: replayable, records: new Map(verifiedRecords.map(({ rec }) => [rec.canonical_sha256, rec])), policies: policyFiles, ...(o.replayLimits ? { limits: o.replayLimits } : {}) });
+    lines.push(...replay.lines);
+    const { lines: _shown, rationale, ...facts } = replay;
+    const item = store.put("bundle-verify", "verdict-replay", { manifest_sha256: existsSync(manifestFile) ? hashFile(manifestFile).sha256 : null, ...facts });
+    results.push({ control: controls.find((c) => c.check === "verdicts-replay")!, state: replay.state, rationale, cited: [item.id, ...(manifestEvidence ? [manifestEvidence.id] : [])] });
+  }
+
+  // 7. verification AR outside the bundle
   if (o.out) {
     mkdirSync(o.out, { recursive: true });
     const now = new Date().toISOString();
@@ -278,5 +330,5 @@ export function verifyBundle(o: VerifyBundleOptions): VerifyOutcome {
     lines.push(`verification AR: ${join(o.out, "verification-results.json")} (${results.map((r) => `${r.control.id}=${r.state}`).join(", ")})`);
   }
 
-  return { ok: failures.length === 0, lines, failures, rlinks };
+  return { ok: failures.length === 0 && (!replay || replay.state === "satisfied"), ...(replay ? { replay } : {}), lines, failures, rlinks };
 }

@@ -31,10 +31,23 @@ export type Decision = {
   record_sha256?: string;
   /** SHA-256 of the bytes of the policy file that produced this verdict (a Colophon PEP: gate.rego). Optional like record_sha256; a foreign PEP binds its policies on the Record's pep.policies instead. */
   policy_sha256?: string;
+  /** UTC instant taken before the policy engine was called and given to it as `context.as_of`. `ts` is when the Decision was written. */
+  as_of?: string;
+  /** The policy input OPA received, without the Record (record_sha256 names it), redacted like args_redacted. */
+  evaluated_input?: EvaluatedInput;
+  projection_version?: string;
+  opa_version?: string;
+  query?: string;
+  /** Every place evaluated_input differs from what OPA received. Absent when it is verbatim. */
+  redaction_loss?: RedactionLoss[];
   ts: string;
   prev_sha256: string | null;
   this_sha256: string;
 };
+
+export type EvaluatedInput = { call: { name: string; arguments: Record<string, unknown> }; context: { session_id: string; call_index: number; as_of: string } };
+/** `path` is a JSON Pointer into evaluated_input. */
+export type RedactionLoss = { path: string; kind: "credential" | "truncated" };
 
 export type DecisionDraft = Omit<Decision, "this_sha256" | "prev_sha256">;
 
@@ -99,6 +112,20 @@ export function redactArgs(args: unknown): Record<string, unknown> {
     else if (typeof v === "string") out[k] = clip(k, redactString(v));
     else out[k] = redactElement(v);
   }
+  return out;
+}
+
+/** Where `redactArgs(args)` does not hold what `args` held, as JSON Pointers under `base`. */
+export function redactionLoss(args: Record<string, unknown>, base: string): RedactionLoss[] {
+  const out: RedactionLoss[] = [];
+  const walk = (key: string, before: unknown, after: unknown, path: string) => {
+    if (before !== null && typeof before === "object" && after !== null && typeof after === "object") {
+      for (const [k, v] of Object.entries(before)) walk(Array.isArray(before) ? "" : k, v, (after as Record<string, unknown>)[k], `${path}/${k.replace(/~/g, "~0").replace(/\//g, "~1")}`);
+    } else if (before !== after) {
+      out.push({ path, kind: typeof before === "string" && !SECRET_KEY.test(key) && redactString(before) === before ? "truncated" : "credential" });
+    }
+  };
+  walk("", args, redactArgs(args), base);
   return out;
 }
 

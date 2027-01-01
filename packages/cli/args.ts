@@ -44,7 +44,7 @@ const COMMANDS: Record<string, Spec> = {
   "export finding": { args: 0, alias: { given: "validate", command: "export finding validate" }, values: ["trace", "from", "out", "record", "source", "session"], switches: ["validate"], conflicts: [["trace", "from", "one input"], ["from", "session", "the session comes from the directory's trace"]] },
   "bundle create": { args: 0, values: ["from", "out"] },
   "bundle sign": { args: 1, values: ["key", "password"], switches: ["keyless"], conflicts: KEY_OR_KEYLESS },
-  "bundle verify": { args: 1, values: ["out", ...TRUST] },
+  "bundle verify": { args: 1, values: ["out", ...TRUST], switches: ["replay"] },
   view: { args: 1, values: ["out", ...TRUST] },
   demo: { args: 0, values: ["out"], switches: ["keyless"] },
 };

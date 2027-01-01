@@ -4,8 +4,8 @@
  * The signature artifact (manifest.sigstore.json) is the only file exempt
  * from listing, because it is produced after the manifest and covers it.
  */
-import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
-import { join, relative } from "node:path";
+import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, statSync, writeFileSync } from "node:fs";
+import { basename, dirname, join, relative, resolve, sep } from "node:path";
 import { canonicalSha256, sha256Hex } from "../schema/canonical.ts";
 
 export const MANIFEST = "manifest.json";
@@ -89,4 +89,20 @@ export function checkManifest(root: string): ManifestCheck {
   const root_sha256 = canonicalSha256(manifest.files);
   if (root_sha256 !== manifest.root_sha256) return { ok: false, file: MANIFEST, reason: `root_sha256 mismatch: manifest ${manifest.root_sha256}, computed ${root_sha256}` };
   return { ok: true, files: manifest.files.length };
+}
+
+/** The real location a path will have: the nearest ancestor that exists, resolved through symlinks and the filesystem's own spelling, plus the part not yet created. */
+function realTarget(p: string): string {
+  let head = resolve(p);
+  const tail: string[] = [];
+  while (!existsSync(head) && dirname(head) !== head) {
+    tail.unshift(basename(head));
+    head = dirname(head);
+  }
+  return join(realpathSync.native(head), ...tail);
+}
+
+/** True when `out` would land inside the bundle, which would add an unlisted file and break the manifest. Compared by real location, so a symlink or a differently-cased spelling of the bundle does not get past it. */
+export function outInsideBundle(dir: string, out: string): boolean {
+  return (realTarget(out) + sep).startsWith(realTarget(dir) + sep);
 }

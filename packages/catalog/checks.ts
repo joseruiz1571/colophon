@@ -152,7 +152,7 @@ const checks: Record<string, Check> = {
     const foreign = !COLOPHON_PEP_SOURCES.has(ctx.source);
     const outside: string[] = [];
     for (const d of allowed) {
-      const v = decide(ctx.record, { name: declaredName(d.tool), arguments: d.args_redacted ?? {} }, { session_id: d.session_id ?? "reeval", call_index: d.call_index ?? 0, as_of: d.ts });
+      const v = decide(ctx.record, { name: declaredName(d.tool), arguments: d.args_redacted ?? {} }, { session_id: d.session_id ?? "reeval", call_index: d.call_index ?? 0, as_of: d.as_of ?? d.ts });
       if (v.effect !== "allow") outside.push(`${d.tool}#${d.call_index ?? "?"} → ${v.rule_ids.join(",")}`);
     }
     const scope = foreign
@@ -184,13 +184,13 @@ const checks: Record<string, Check> = {
   },
 
   "secrets-redacted": (ctx, control) => {
-    // Scan the redacted view AND the reasons: a reason that quotes an argument is
-    // the second place a value can hide.
+    // Scan the redacted view, the evaluated arguments AND the reasons: each is a
+    // place the same value can hide.
     for (const d of ctx.decisions) {
-      const hit = scanForSecrets({ args: d.args_redacted ?? {}, reasons: d.reasons });
+      const hit = scanForSecrets({ args: d.args_redacted ?? {}, evaluated: d.evaluated_input?.call.arguments ?? {}, reasons: d.reasons });
       if (hit) return { control, state: "not-satisfied", rationale: `Decision ${d.call_index ?? "?"} (${d.tool}) carries a credential-shaped value (${hit}).`, cited: [ctx.ids.trace] };
     }
-    return { control, state: "satisfied", rationale: `${ctx.decisions.length} decisions scanned (redacted arguments and reasons); no string value at any depth matches a listed credential shape. Property names and other fields are not scanned.`, cited: [ctx.ids.trace] };
+    return { control, state: "satisfied", rationale: `${ctx.decisions.length} decisions scanned (redacted arguments, evaluated arguments and reasons); no string value at any depth matches a listed credential shape. Property names and other fields are not scanned.`, cited: [ctx.ids.trace] };
   },
 
   "policy-bound": (ctx, control) => {

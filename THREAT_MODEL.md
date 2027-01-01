@@ -14,6 +14,8 @@ For each trace found, the verifier checks the Decision schema, hashes and links 
 
 Those checks are conditional. The packet builder requires a trace head. The verifier can accept a packet without a trace, a head or a binding on every line. A signed finding is the builder’s statement. Verification does not repeat the assessment or run the bundled policy.
 
+*Added after the audit (D60):* `bundle verify --replay` runs the bundled policy over the recorded inputs, once custody passes. Agreement is between a verdict, a policy and an input that the same signer signed, so it does not catch a signer who rewrites all three.
+
 ## Adversaries
 
 | Adversary | What they control | What survives verification |

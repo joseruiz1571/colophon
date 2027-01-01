@@ -8,18 +8,19 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "no
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { GATE_POLICY, OpaError, opaEval } from "../policy/opa.ts";
+import { GATE_QUERY } from "./projection.ts";
 import { sha256Hex } from "../schema/canonical.ts";
 import type { ColophonRecord } from "../schema/record.ts";
 import type { Effect, Reason } from "../normalize/decision.ts";
 
 export type Verdict = { effect: Effect; rule_ids: string[]; reasons: Reason[] };
 export type Call = { name: string; arguments: Record<string, unknown> };
-/** `as_of` (RFC 3339) makes a re-evaluation of a recorded Decision ask the review-date question at that Decision's time; a live call omits it. */
+/** `as_of` (RFC 3339) makes a re-evaluation of a recorded Decision ask the review-date question at that Decision's time. An enforcement point takes it once, before OPA runs, and records it (D60). */
 export type CallContext = { session_id: string; call_index: number; as_of?: string };
 
 const EFFECTS = new Set<string>(["allow", "deny", "escalate"]);
 
-function shapeOk(v: unknown): v is Verdict {
+export function shapeOk(v: unknown): v is Verdict {
   if (!v || typeof v !== "object") return false;
   const o = v as Record<string, unknown>;
   return (
@@ -55,14 +56,18 @@ export function failClosedDeny(message: string): Verdict {
 }
 
 export function decide(record: ColophonRecord | null, call: Call, context: CallContext, policyPath: string = gatePolicyPath(), quiet = false): Verdict {
+  return attempt(record, call, context, policyPath, quiet).verdict;
+}
+
+function attempt(record: ColophonRecord | null, call: Call, context: CallContext, policyPath: string, quiet: boolean): { verdict: Verdict; evaluated: boolean } {
   try {
-    const value = opaEval(policyPath, { record, call, context }, "data.colophon.gate.decision");
+    const value = opaEval(policyPath, { record, call, context }, GATE_QUERY);
     if (!shapeOk(value)) throw new OpaError(`policy returned a malformed verdict: ${JSON.stringify(value).slice(0, 200)}`);
-    return value;
+    return { verdict: value, evaluated: true };
   } catch (e) {
     const message = e instanceof Error ? e.message : String(e);
     if (!quiet) process.stderr.write(`[gate] policy evaluation failed, denying: ${message.split("\n")[0]}\n`);
-    return failClosedDeny(message);
+    return { verdict: failClosedDeny(message), evaluated: false };
   }
 }
 
@@ -86,7 +91,8 @@ function snapshotPolicy(bytes: Buffer, sha: string): string {
   return path;
 }
 
-export type Decided = { verdict: Verdict; policy_sha256: string | undefined };
+/** `evaluated` is false when the verdict is the fail-closed deny: no policy produced it, so there is nothing to replay. */
+export type Decided = { verdict: Verdict; policy_sha256: string | undefined; evaluated: boolean };
 
 /**
  * Decide and name the policy in one read. The policy file is read once; the
@@ -99,10 +105,10 @@ export function decideBound(record: ColophonRecord | null, call: Call, context: 
   try {
     bytes = readFileSync(policyPath);
   } catch {
-    return { verdict: decide(record, call, context, policyPath, quiet), policy_sha256: undefined };
+    return { ...attempt(record, call, context, policyPath, quiet), policy_sha256: undefined };
   }
   const sha = sha256Hex(bytes);
-  return { verdict: decide(record, call, context, snapshotPolicy(bytes, sha), quiet), policy_sha256: sha };
+  return { ...attempt(record, call, context, snapshotPolicy(bytes, sha), quiet), policy_sha256: sha };
 }
 
 /**

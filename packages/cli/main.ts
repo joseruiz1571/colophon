@@ -8,7 +8,7 @@ import { basename, join, resolve } from "node:path";
 import { normalizeAgentcoreDogwood } from "../adapters/agentcore-dogwood/index.ts";
 import { FixtureAwsConfigProvider, normalizeAwsConfig } from "../adapters/aws-config/index.ts";
 import { normalizeClaudeHook } from "../adapters/claude-hook/index.ts";
-import { createBundle } from "../bundle/manifest.ts";
+import { createBundle, outInsideBundle } from "../bundle/manifest.ts";
 import { offlineSigningConfig, signBlobKeyless, signBlobWithKey, verifyBlob } from "../bundle/sign.ts";
 import { verifyBundle } from "../bundle/verify.ts";
 import { loadScenario, runScenario } from "../gate/agent.ts";
@@ -22,7 +22,7 @@ import { oscalVersionOf, validateOscal } from "../report/oscal.ts";
 import { buildRecord, loadDeclaration, loadRecord, verifyRecordHashes } from "../schema/record.ts";
 import { formatErrors, validateDeclaration } from "../schema/validate.ts";
 import { peekTrace, TraceWriter, readTrace, verifyTrace } from "../trace/trace.ts";
-import { buildViewModel, outInsideBundle, renderView } from "../view/index.ts";
+import { buildViewModel, renderView } from "../view/index.ts";
 import YAML from "yaml";
 import { renderSummary } from "../view/summary.ts";
 import { runDemo } from "./demo.ts";
@@ -82,7 +82,8 @@ const USAGE = `colophon — signed session packets for AI agent tool use
   export finding validate <file>
   bundle create --from <stage> --out <dir>
   bundle sign <dir> --key <cosign.key> [--password <pw>] | --keyless
-  bundle verify <dir> (--pubkey <pub> | --certificate-identity-regexp <re> --oidc-issuer <url>) [--out <dir>]
+  bundle verify <dir> (--pubkey <pub> | --certificate-identity-regexp <re> --oidc-issuer <url>) [--replay] [--out <dir>]
+           (--replay: after custody passes, run the packet's own policy over its recorded inputs; exit 0 only if every verdict agrees)
   view <dir> (--pubkey <pub> | --certificate-identity-regexp <re> --oidc-issuer <url>) --out <file.html>
   demo [--out out/demo] [--keyless]
 
@@ -458,10 +459,12 @@ async function main(argv: string[]): Promise<number> {
 
   if (cmd === "bundle" && sub === "verify") {
     const dir = more[0] ?? fail("bundle verify <dir> --pubkey <pub>");
-    const r = verifyBundle({ dir, pubkey: str(flags, "pubkey", false) || undefined, ...keylessFlags(flags), out: str(flags, "out", false) || undefined });
+    const r = verifyBundle({ dir, pubkey: str(flags, "pubkey", false) || undefined, ...keylessFlags(flags), out: str(flags, "out", false) || undefined, replay: flags["replay"] === true });
     for (const l of r.lines) out(l);
     for (const f of r.failures) process.stderr.write(`FAIL ${f}\n`);
-    out(r.ok ? `verified: ${dir}` : `NOT VERIFIED: ${dir} (${r.failures.length} failure${r.failures.length === 1 ? "" : "s"})`);
+    // Custody and replay are two answers, so they are two lines; the exit code needs both when both were asked.
+    out(r.failures.length === 0 ? `verified: ${dir}` : `NOT VERIFIED: ${dir} (${r.failures.length} failure${r.failures.length === 1 ? "" : "s"})`);
+    if (flags["replay"] === true) out(r.replay?.state === "satisfied" ? `replayed: ${dir} (${r.replay.total} of ${r.replay.total} verdicts agree)` : `NOT REPLAYED: ${dir} (${r.replay?.status === "ran" ? "COL-12 not-satisfied" : "blocked; the policy was not run"})`);
     return r.ok ? 0 : 1;
   }
 
