@@ -83,6 +83,13 @@ export function redactString(v: string): string {
   return v.replace(CREDENTIAL_PATTERN_G, (m) => commit(m));
 }
 
+/** One value with no property name of its own (an array element, or a structured reason value), redacted at every depth. */
+function redactElement(v: unknown): unknown {
+  if (typeof v === "string") return redactString(v);
+  if (Array.isArray(v)) return v.map(redactElement);
+  return v !== null && typeof v === "object" ? redactArgs(v) : v;
+}
+
 /** Replace secret-looking values with a commitment (sha256:<hex>) so the packet can prove which value was seen without holding it; truncate long strings. Never throws. */
 export function redactArgs(args: unknown): Record<string, unknown> {
   if (args === null || typeof args !== "object" || Array.isArray(args)) return {};
@@ -90,9 +97,7 @@ export function redactArgs(args: unknown): Record<string, unknown> {
   for (const [k, v] of Object.entries(args as Record<string, unknown>)) {
     if (SECRET_KEY.test(k)) out[k] = commit(v);
     else if (typeof v === "string") out[k] = clip(k, redactString(v));
-    else if (Array.isArray(v)) out[k] = v.map((x) => (typeof x === "string" ? redactString(x) : x));
-    else if (v !== null && typeof v === "object") out[k] = redactArgs(v);
-    else out[k] = v;
+    else out[k] = redactElement(v);
   }
   return out;
 }
@@ -107,7 +112,7 @@ export function argsSha256(args: unknown): string {
 
 /** Reason values are redacted at the seal, whatever adapter produced them: a reason that quotes an argument must not carry what the argument's redacted view does not. */
 function redactReasons(reasons: Reason[]): Reason[] {
-  return reasons.map((r) => (typeof r.value === "string" ? { ...r, value: redactString(r.value) } : r));
+  return reasons.map((r) => (r.value === undefined ? r : { ...r, value: redactElement(r.value) }));
 }
 
 /** Chain a draft onto `prev` (null for the first decision) and seal it with this_sha256. */

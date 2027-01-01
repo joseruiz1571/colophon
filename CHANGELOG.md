@@ -2,6 +2,17 @@
 
 Each entry names the SPEC sections, claims and decisions behind it. STATUS.md says which claims pass.
 
+## Unreleased
+
+Hardening from the adversarial audit of 2026-12-31 (SPEC F19, S93 to S99, D59; `THREAT_MODEL.md`).
+
+- A packet is built from one locked snapshot of the trace, so a call that lands during sealing cannot put one trace in the packet and another in its assessment.
+- Credentials inside objects inside arrays are now redacted. Before this they were not, and COL-10 refused to sign the packet.
+- COL-05 reads not-satisfied for a session with no recorded allows.
+- A foreign capture that omits its enforcement mode reads `UNKNOWN`. It used to read `ENFORCE`.
+- `bundle verify` counts bindings as `bound/total` and recomputes evidence ids. Its `trace:` and `policy:` lines changed wording.
+- **May break scripts:** the CLI now refuses unknown, repeated, contradictory and stray arguments, and `--flag=value`, which it used to ignore.
+
 ## 0.2.0
 
 Three ways in for someone who is not the author.

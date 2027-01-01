@@ -123,10 +123,12 @@ A coding agent running on a pull request can leave a packet on that pull request
 |---|---|
 | The signer produced these bytes (Cosign signature over the manifest). | That the signer is trustworthy or authorized. |
 | No file in the bundle was altered, added, or removed after signing (manifest hashes). | That the files are complete relative to what happened outside the PEP. |
-| The decisions occurred in this order and were not edited after the fact (hash chain). | That every action the agent took passed through this PEP. |
+| The decisions appear in this signed order and were not edited after signing (hash chain). | That every action the agent took passed through this PEP. That the calls happened in this order. |
 | Each refusal cites a rule and the Record field that bound it. | That the policy is the right policy. |
 | Every cited evidence item exists in the store with the stated hash. | That the evidence is sufficient or the checks are the right checks. |
 | The catalog checks ran deterministically over this evidence. | Correctness of any human or model judgment about the agent. |
+
+[`THREAT_MODEL.md`](THREAT_MODEL.md) says who could defeat each of these, and what a verified packet still does not show.
 
 ## What is in a packet
 
@@ -178,7 +180,7 @@ Finding export (`colophon export finding`) is **interop** with [GRC Eng Club](ht
 
 ## Where this sits
 
-The 2026 field is crowded with per-call receipt signers at the gate: Obsigna, protect-mcp, agent-custody, CertNode, Asqav, Pipelock, Quox, SealTrail, and more (the [Provenant competitor map](https://github.com/JaredKlopstein/provenant/issues/6) lists them); an IETF individual draft, [Compliance Profile of Signed Action Receipts for AI Agents](https://datatracker.ietf.org/doc/html/draft-marques-asqav-compliance-receipts-08), defines a decision-receipt profile; and [Notarized Agents](https://arxiv.org/abs/2606.04193) argues the receiver, not the agent, should sign. Colophon is not one more signer at the PEP. It is the custody and assessment layer over any PEP: it normalizes AgentCore/Dogwood, Claude Code hooks, CloudTrail, and its own gate into one Decision type, runs a control catalog with named falsifiers over the result, emits OSCAL Assessment Results whose back-matter a stranger can walk to hashed files, binds a signed rules-of-engagement Declaration to the session and re-checks executed calls against it, and reports unexercised controls as not-satisfied. None of the projects above does those five things together.
+The 2026 field is crowded with per-call receipt signers at the gate: Obsigna, protect-mcp, agent-custody, CertNode, Asqav, Pipelock, Quox, SealTrail, and more (the [Provenant competitor map](https://github.com/JaredKlopstein/provenant/issues/6) lists them); an IETF individual draft, [Compliance Profile of Signed Action Receipts for AI Agents](https://datatracker.ietf.org/doc/html/draft-marques-asqav-compliance-receipts-08), defines a decision-receipt profile; and [Notarized Agents](https://arxiv.org/abs/2606.04193) argues the receiver, not the agent, should sign. Colophon is not one more signer at the PEP. It is the custody and assessment layer over any PEP: it normalizes AgentCore/Dogwood, Claude Code hooks, CloudTrail, and its own gate into one Decision type, runs a control catalog with named falsifiers over the result, emits OSCAL Assessment Results whose back-matter a stranger can walk to hashed files, binds a signed rules-of-engagement Declaration to the session and re-checks recorded allows against it, and reports unexercised controls as not-satisfied. None of the projects above does those five things together.
 
 How a Colophon trace line maps onto the IETF draft's decision receipt:
 

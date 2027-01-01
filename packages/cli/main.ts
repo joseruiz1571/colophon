@@ -21,36 +21,13 @@ import { draftDeclaration, readSources, renderDraft, summarize } from "../init/i
 import { oscalVersionOf, validateOscal } from "../report/oscal.ts";
 import { buildRecord, loadDeclaration, loadRecord, verifyRecordHashes } from "../schema/record.ts";
 import { formatErrors, validateDeclaration } from "../schema/validate.ts";
-import { TraceWriter, readTrace, verifyTrace } from "../trace/trace.ts";
+import { peekTrace, TraceWriter, readTrace, verifyTrace } from "../trace/trace.ts";
 import { buildViewModel, outInsideBundle, renderView } from "../view/index.ts";
 import YAML from "yaml";
 import { renderSummary } from "../view/summary.ts";
 import { runDemo } from "./demo.ts";
+import { parse, type Args } from "./args.ts";
 import { assessToDir, type Signer } from "./packet.ts";
-
-type Args = { positional: string[]; flags: Record<string, string | true>; rest: string[] };
-
-function parse(argv: string[]): Args {
-  const positional: string[] = [];
-  const flags: Record<string, string | true> = {};
-  let rest: string[] = [];
-  for (let i = 0; i < argv.length; i++) {
-    const a = argv[i]!;
-    if (a === "--upstream") {
-      rest = argv.slice(i + 1);
-      break;
-    }
-    if (a.startsWith("--")) {
-      const key = a.slice(2);
-      const next = argv[i + 1];
-      if (next !== undefined && !next.startsWith("--")) {
-        flags[key] = next;
-        i++;
-      } else flags[key] = true;
-    } else positional.push(a);
-  }
-  return { positional, flags, rest };
-}
 
 function str(flags: Args["flags"], key: string, required = true): string {
   const v = flags[key];
@@ -113,13 +90,15 @@ const USAGE = `colophon — signed session packets for AI agent tool use
 `;
 
 async function main(argv: string[]): Promise<number> {
-  const { positional, flags, rest } = parse(argv);
+  const { positional, flags, rest, command, problems } = parse(argv);
   const [cmd, sub, ...more] = positional;
 
   if (!cmd || cmd === "help" || flags["help"]) {
     out(USAGE);
     return 0;
   }
+  // The PreToolUse hook answers a bad command line with a deny (below): Claude Code runs the call when a hook exits non-zero.
+  if (problems.length > 0 && command !== "hook") fail(problems.join("; "));
 
   if (cmd === "init") {
     const projectDir = str(flags, "project", false) || ".";
@@ -228,15 +207,16 @@ async function main(argv: string[]): Promise<number> {
   if (cmd === "hook") {
     // Exit 0 with a JSON decision is the documented path; a deny is a decision, not a failure.
     const raw = await Bun.stdin.text();
-    // A half-given identity is a deny like any other unusable Record, not a crash: the hook answers every call.
+    // An unusable command line (a bad flag, a missing one, half an identity) is a deny like any other unusable Record, not a crash: the hook answers every call.
     let keyless: KeylessIdentity | undefined;
-    let identityProblem = "";
+    const startup = [...problems];
+    for (const key of ["record", "trace-dir"]) if (flags[key] === undefined) startup.push(`missing --${key}`);
     try {
       keyless = keylessFlags(flags);
     } catch (e) {
-      identityProblem = (e as Error).message;
+      startup.push((e as Error).message);
     }
-    const r = runHook(raw, { recordPath: str(flags, "record"), pubkeyPath: str(flags, "pubkey", false) || undefined, keyless, traceDir: str(flags, "trace-dir"), startupProblem: identityProblem || undefined });
+    const r = runHook(raw, { recordPath: str(flags, "record", false), pubkeyPath: str(flags, "pubkey", false) || undefined, keyless, traceDir: str(flags, "trace-dir", false), startupProblem: startup.join("; ") || undefined });
     out(JSON.stringify(r.output));
     process.stderr.write(`colophon-hook: ${r.output.hookSpecificOutput.permissionDecision} ${r.tool} ${r.verdict.rule_ids.join(",")}${r.sessionId ? "" : " (no session id; nothing recorded)"}\n`);
     return 0;
@@ -250,10 +230,8 @@ async function main(argv: string[]): Promise<number> {
       // Keyless: the packet is signed by the ambient OIDC identity (CI), and the
       // Record must verify against the identity named here. Nothing falls back
       // to the environment: a keyless seal names its signer on the command line.
-      if (typeof flags["keyless"] === "string") throw new Error("--keyless takes no value");
       keyless = keylessFlags(flags);
       if (!keyless) throw new Error("seal --keyless needs --certificate-identity-regexp and --oidc-issuer: the identity the Record and the packet must both carry");
-      if (flags["key"] !== undefined || flags["pubkey"] !== undefined) throw new Error("seal --keyless takes no --key or --pubkey; one packet, one kind of signature");
       signer = { mode: "keyless", ...keyless };
     } else {
       const key = str(flags, "key");
@@ -416,7 +394,7 @@ async function main(argv: string[]): Promise<number> {
     rmSync(dir, { recursive: true, force: true });
     const sig = recordSignaturePath(recordPath);
     if (!existsSync(sig)) fail(`${sig}: record signature missing; a report needs a signed Record`);
-    const r = assessToDir({ source: "colophon-gate", sessionId: basename(tracePath, ".jsonl"), task: `Assessment of trace ${tracePath} against Record ${record.declaration.name}`, tracePath, record: { path: recordPath, sigPath: sig, record }, out: dir, verifyCommand: "(assess-only output; no bundle, no signature)" });
+    const r = assessToDir({ source: "colophon-gate", sessionId: basename(tracePath, ".jsonl"), task: `Assessment of trace ${tracePath} against Record ${record.declaration.name}`, tracePath, snapshot: peekTrace(tracePath), record: { path: recordPath, sigPath: sig, record }, out: dir, verifyCommand: "(assess-only output; no bundle, no signature)" });
     for (const c of r.results) out(`${c.control.id} ${c.state}: ${c.rationale}`);
     out(`report: ${join(dir, "report", "assessment-results.json")}`);
     return 0;
@@ -480,7 +458,7 @@ async function main(argv: string[]): Promise<number> {
 
   if (cmd === "bundle" && sub === "verify") {
     const dir = more[0] ?? fail("bundle verify <dir> --pubkey <pub>");
-    const r = verifyBundle({ dir, pubkey: str(flags, "pubkey", false) || undefined, certIdentityRegexp: str(flags, "certificate-identity-regexp", false) || undefined, oidcIssuer: str(flags, "oidc-issuer", false) || undefined, out: str(flags, "out", false) || undefined });
+    const r = verifyBundle({ dir, pubkey: str(flags, "pubkey", false) || undefined, ...keylessFlags(flags), out: str(flags, "out", false) || undefined });
     for (const l of r.lines) out(l);
     for (const f of r.failures) process.stderr.write(`FAIL ${f}\n`);
     out(r.ok ? `verified: ${dir}` : `NOT VERIFIED: ${dir} (${r.failures.length} failure${r.failures.length === 1 ? "" : "s"})`);
@@ -491,7 +469,7 @@ async function main(argv: string[]): Promise<number> {
     const dir = sub ?? fail("view <dir> --pubkey <pub> --out <file.html>");
     const file = str(flags, "out");
     if (outInsideBundle(dir, file)) fail(`${file}: refusing to write inside the bundle; an unlisted file would break its manifest`);
-    const m = buildViewModel({ dir, pubkey: str(flags, "pubkey", false) || undefined, certIdentityRegexp: str(flags, "certificate-identity-regexp", false) || undefined, oidcIssuer: str(flags, "oidc-issuer", false) || undefined });
+    const m = buildViewModel({ dir, pubkey: str(flags, "pubkey", false) || undefined, ...keylessFlags(flags) });
     mkdirSync(resolve(file, ".."), { recursive: true });
     await Bun.write(file, renderView(m));
     for (const f of m.failures) process.stderr.write(`FAIL ${f}\n`);

@@ -96,7 +96,7 @@ cosign verify-blob --key out/demo/keys/cosign.pub \
 
 bun packages/cli/main.ts bundle verify $B --pubkey out/demo/keys/cosign.pub
 # record: notifier.record.json ok (hashes recompute, signature verifies)
-# trace: notifier-session-….jsonl ok (3 decisions, chain intact, head commitment matches, bound to verified record)
+# trace: notifier-session-….jsonl ok (3 decisions, chain intact, head commitment matches, 3/3 decisions bound to verified record)
 # verified: out/demo/notifier/bundle
 ```
 
@@ -104,6 +104,6 @@ The tampered copy from step 3 fails here as well: `NOT VERIFIED: … (2 failures
 
 ## What that proves, and what it does not
 
-The signer produced these bytes. Nothing in the bundle changed after signing. The decisions happened in this order. This refusal cites the rule and the Record field that bound it. The evidence it cites exists at the stated hash. The checks ran deterministically.
+The signer produced these bytes. Nothing in the bundle changed after signing. The decisions appear in this signed order. This refusal cites the rule and the Record field that bound it. The evidence it cites exists at the stated hash. The checks ran deterministically.
 
-It does not prove the signer should be trusted, that every action went through the gate, that `*@acme.example` was the right bound, or anything about the agent's judgment. Custody is provable. Judgment is not.
+It does not prove the signer should be trusted, that every action went through the gate, that the calls happened in this order, that `*@acme.example` was the right bound, or anything about the agent's judgment. Custody is provable. Judgment is not.

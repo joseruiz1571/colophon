@@ -19,7 +19,16 @@ export type NarrativeInput = {
   verifyCommand: string;
   /** Policy files staged under policy/ in this packet; empty when nothing binds the verdicts to a policy text. */
   policies?: StagedPolicy[];
+  /** The enforcement mode a foreign PEP's capture states ("UNKNOWN" when it states none); undefined when no adapter evidence speaks to it. */
+  observedMode?: string;
 };
+
+/** What a capture's enforcement mode says about whether the PEP applied its decisions. Only ENFORCE says it did. */
+function modeMeaning(mode: string): string {
+  if (mode === "ENFORCE") return "the capture says the Gateway applied allow/deny";
+  if (mode === "LOG_ONLY") return "evaluated, not applied at the Gateway — a deny here is a would-deny";
+  return "the capture does not show whether the Gateway applied these decisions";
+}
 
 /** The one argument that names what a call touched, as `key=value`; shared with the packet page so both name a call the same way. */
 export function primaryArg(d: Decision): string {
@@ -42,7 +51,7 @@ export function buildNarrative(n: NarrativeInput): string {
   lines.push(`Source (policy enforcement point): \`${n.source}\`. ${n.record ? `Bound Record: \`${n.record.declaration.name}\` (sha256 \`${n.record.canonical_sha256}\`), owner ${n.record.declaration.owner}, risk tier ${n.record.declaration.risk_tier}, autonomy ${n.record.declaration.autonomy_level}.` : "No Record is bound: decisions come from a foreign PEP and are assessed as-is."}`);
   lines.push("");
   if (n.source === "colophon-hook") {
-    lines.push("Colophon was the policy enforcement point here, running as a Claude Code PreToolUse hook: every tool call was decided by `gate.rego` through OPA before Claude Code ran it, and the hook rewrote no tool input. Tool names are the declared projections of Claude Code's (`Write` → `fs.write`, paths relative to the session's working directory); each decision carries the Claude tool name and a hash of the full input as context. An `ask` records that the human was asked, not what the human chose.");
+    lines.push("Colophon was the policy enforcement point here, running as a Claude Code PreToolUse hook: every tool call it recorded was decided by `gate.rego` through OPA before the hook answered Claude Code, and the hook rewrote no tool input. Tool names are the declared projections of Claude Code's (`Write` → `fs.write`, paths relative to the session's working directory); each decision carries the Claude tool name and a hash of the full input as context. For an `ask`, the hook recorded an escalation; the packet does not show that the human saw the question or what the human chose.");
     lines.push("");
   }
   const gatePolicy = (n.policies ?? []).find((p) => p.role === "gate");
@@ -62,10 +71,12 @@ export function buildNarrative(n: NarrativeInput): string {
     lines.push("");
     lines.push("This packet is a **signed artifact for agent rules of engagement** (including AI red-team scope assurance): the declared allow/deny boundary as a reconstructible, signed packet. It is also **coding-agent evidence of controls** — which tools were declared, what the PEP allowed or denied — portable for audit sampling, second-party assurance, and vendor attestations.");
     lines.push("");
-    lines.push("AgentCore/Dogwood enforce; Colophon makes the decisions portable evidence. Colophon does not reimplement Dogwood in Rego.");
+    const mode = n.observedMode ?? "UNKNOWN";
+    lines.push(`AgentCore/Dogwood ${mode === "ENFORCE" ? "enforce" : "decide"}; Colophon makes the decisions portable evidence. Colophon does not reimplement Dogwood in Rego.`);
     lines.push("");
+    lines.push(`- Enforcement mode in the capture: **${mode}** (${modeMeaning(mode)}).`);
     if (pep) {
-      lines.push(`- PEP kind: \`${pep.kind}\`. Enforcement mode: **${pep.enforcement_mode}**${pep.enforcement_mode === "LOG_ONLY" ? " (evaluated, not applied at the Gateway — a deny here is a would-deny)" : " (Gateway applied allow/deny)"}.`);
+      lines.push(`- PEP kind: \`${pep.kind}\`. Enforcement mode declared on the Record: **${pep.enforcement_mode}** (the operator's statement, not the capture's).`);
       if (pep.tool_schema_ref) lines.push(`- Agent/MCP tool schema: \`${pep.tool_schema_ref}\`.`);
       if (pep.policy_set_id) lines.push(`- Dogwood policy set: \`${pep.policy_set_id}\`${pep.policy_set_version ? ` version ${pep.policy_set_version}` : ""}${pep.policy_set_hash ? ` (sha256 \`${pep.policy_set_hash}\`)` : ""}.`);
       if (pep.policy_engine_id) lines.push(`- Policy engine: \`${pep.policy_engine_id}\`.`);
@@ -136,7 +147,7 @@ export function buildNarrative(n: NarrativeInput): string {
   lines.push("|---|---|");
   lines.push("| The signer produced these bytes (Cosign signature over the manifest). | That the signer is trustworthy or authorized. |");
   lines.push("| No file in the bundle was altered, added, or removed after signing (manifest hashes). | That the files are complete relative to what happened outside the PEP. |");
-  lines.push(`| The decisions occurred in this order and were not edited after the fact (hash chain${n.traceOk ? ", intact" : ", BROKEN"}). | That every action the agent took passed through this PEP. |`);
+  lines.push(`| The decisions appear in this signed order and were not edited after signing (hash chain${n.traceOk ? ", intact" : ", BROKEN"}). | That every action the agent took passed through this PEP. That the calls happened in this order. |`);
   lines.push("| Each refusal cites a rule and the Record field that bound it. | That the policy is the right policy. |");
   // The proves row follows COL-11's own result when it is present (pass 2), and the
   // decisions themselves before it exists (pass 1): the row never outruns the control.

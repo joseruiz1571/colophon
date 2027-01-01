@@ -42,7 +42,7 @@ describe("the page mirrors the packet", () => {
   const decisions = readTrace(join(bundle, "trace", "cc-live-0001.jsonl"));
   test("verified, and every decision appears once, in trace order, with its tool, effect and rule ids", () => {
     expect(model.ok).toBe(true);
-    expect(page).toContain("<b>Verified</b>");
+    expect(page).toContain("<b>Custody verified</b>");
     expect(attrs(page, "data-effect")).toEqual(decisions.map((d) => d.effect));
     const rows = page.split("<tbody>")[1]!.split("</tbody>")[0]!.split("<tr>").slice(1);
     expect(rows.length).toBe(decisions.length);
@@ -96,7 +96,7 @@ describe("fails closed", () => {
     expect(m.packet).toBeNull();
     expect(m.failures.length).toBeGreaterThan(0);
     expect(html).toContain("NOT VERIFIED");
-    expect(html).not.toContain("<b>Verified</b>");
+    expect(html).not.toContain("<b>Custody verified</b>");
     expect(body(html)).not.toContain("data-effect=");
     expect(body(html)).not.toContain("data-state=");
     expect(body(html)).not.toContain("<table");

@@ -151,12 +151,47 @@ export class TraceWriter {
   }
 }
 
+const jsonLines = (text: string): string[] => text.split("\n").filter((l) => l.trim().length > 0);
+
+export function parseTrace(text: string): Decision[] {
+  return jsonLines(text).map((l) => JSON.parse(l) as Decision);
+}
+
 export function readTrace(path: string): Decision[] {
-  const text = readFileSync(path, "utf8");
-  return text
-    .split("\n")
-    .filter((l) => l.trim().length > 0)
-    .map((l) => JSON.parse(l) as Decision);
+  return parseTrace(readFileSync(path, "utf8"));
+}
+
+/** The trace and its head as they were at one instant: the exact bytes, held in memory. `head` is null when the trace has none. */
+export type TraceSnapshot = { trace: string; head: string | null };
+
+/**
+ * Read the trace and its head under the writer lock, so no append can land
+ * between the two reads. A packet is built from this and never from the live
+ * files again (S95): a session that is still running cannot put one trace in
+ * the packet and another in its assessment.
+ */
+export function snapshotTrace(path: string): TraceSnapshot {
+  // Checked first, so a wrong path is reported as that and not as a lock that cannot be created.
+  if (!existsSync(path)) throw new Error(`no trace at ${path}`);
+  return withLock(path, () => readPair(path));
+}
+
+const readPair = (path: string): TraceSnapshot => ({ trace: readFileSync(path, "utf8"), head: existsSync(headPath(path)) ? readFileSync(headPath(path), "utf8") : null });
+
+/**
+ * The same pair for a reader that signs nothing (`report`): no lock, so the
+ * trace may sit in a folder it cannot write. An append can land between the two
+ * reads, so a pair whose head does not count its trace is read again; one that
+ * never agrees is returned as it is, for verification to report.
+ */
+export function peekTrace(path: string): TraceSnapshot {
+  if (!existsSync(path)) throw new Error(`no trace at ${path}`);
+  let pair = readPair(path);
+  for (let i = 0; i < 20 && pair.head !== null && !verifySnapshot(pair).ok; i++) {
+    sleepSync(5);
+    pair = readPair(path);
+  }
+  return pair;
 }
 
 export type TraceVerification =
@@ -164,12 +199,16 @@ export type TraceVerification =
   | { ok: false; lines: number; line: number; reason: string };
 
 export function verifyTrace(path: string): TraceVerification {
-  let raw: string[];
   try {
-    raw = readFileSync(path, "utf8").split("\n").filter((l) => l.trim().length > 0);
+    const trace = readFileSync(path, "utf8");
+    return verifySnapshot({ trace, head: existsSync(headPath(path)) ? readFileSync(headPath(path), "utf8") : null });
   } catch (e) {
     return { ok: false, lines: 0, line: 0, reason: `cannot read trace: ${(e as Error).message}` };
   }
+}
+
+export function verifySnapshot(s: TraceSnapshot): TraceVerification {
+  const raw = jsonLines(s.trace);
   let prev: Decision | null = null;
   for (let i = 0; i < raw.length; i++) {
     const n = i + 1;
@@ -190,13 +229,12 @@ export function verifyTrace(path: string): TraceVerification {
     }
     prev = d;
   }
-  const hp = headPath(path);
-  if (existsSync(hp)) {
+  if (s.head !== null) {
     let head: TraceHead;
     try {
-      head = JSON.parse(readFileSync(hp, "utf8")) as TraceHead;
+      head = JSON.parse(s.head) as TraceHead;
     } catch {
-      return { ok: false, lines: raw.length, line: raw.length, reason: `seal ${hp} is not valid JSON` };
+      return { ok: false, lines: raw.length, line: raw.length, reason: "the head commitment is not valid JSON" };
     }
     if (head.lines !== raw.length) return { ok: false, lines: raw.length, line: raw.length, reason: `seal says ${head.lines} lines, trace has ${raw.length} (truncated or extended after sealing)` };
     const last = prev ? prev.this_sha256 : null;

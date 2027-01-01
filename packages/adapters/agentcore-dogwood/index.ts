@@ -137,6 +137,28 @@ function rawDecision(e: AgentcoreEvent): string | undefined {
   );
 }
 
+/** The enforcement mode an input states, as it states it. An omitted mode is UNKNOWN, never assumed to be ENFORCE (S97). */
+const UNKNOWN_MODE = "UNKNOWN";
+
+function modeOf(e: AgentcoreEvent): string {
+  return str(e.enforcement_mode) ?? str(attr(e, "aws.agentcore.gateway.policy.mode")) ?? UNKNOWN_MODE;
+}
+
+/** One mode for a set of events: theirs if they agree, otherwise every mode seen. */
+function modeOfAll(events: AgentcoreEvent[]): string {
+  const modes = [...new Set(events.map(modeOf))].sort();
+  return modes.length <= 1 ? (modes[0] ?? UNKNOWN_MODE) : `MIXED (${modes.join(", ")})`;
+}
+
+/** Any mode but ENFORCE travels on the Decision, so a deny that may not have been applied never reads like one that was. */
+function modeReason(mode: string): Reason[] {
+  return mode === "ENFORCE" ? [] : [{ field: "aws.agentcore.gateway.policy.mode", value: mode, role: "context" }];
+}
+
+function slogan(mode: string): string {
+  return `AgentCore/Dogwood ${mode === "ENFORCE" ? "enforce" : "decide"}; Colophon makes the decisions portable evidence.`;
+}
+
 function toolName(e: AgentcoreEvent): string {
   return str(e.tool) ?? str(e.action) ?? str(attr(e, "aws.agentcore.policy.tool_name")) ?? "unknown-tool";
 }
@@ -188,10 +210,8 @@ export function normalizeAgentcoreEvent(e: AgentcoreEvent, index: number): Decis
     str(e.authorization_reason) ??
     str(attr(e, "aws.agentcore.policy.authorization_reason")) ??
     (raw && EFFECTS[raw] ? `Dogwood ${effect}` : `AgentCore/Dogwood returned ${raw ?? "no decision"}; denied`);
-  const mode = str(e.enforcement_mode) ?? str(attr(e, "aws.agentcore.gateway.policy.mode"));
   // The PEP's reason text explains; the primary argument is the bound value; the mode is context.
-  const reasons: Reason[] = [{ field: "aws.agentcore.policy.authorization_reason", value: reasonText, role: "explanation" }, primaryField(input)];
-  if (mode === "LOG_ONLY") reasons.push({ field: "aws.agentcore.gateway.policy.mode", value: mode, role: "context" });
+  const reasons: Reason[] = [{ field: "aws.agentcore.policy.authorization_reason", value: reasonText, role: "explanation" }, primaryField(input), ...modeReason(modeOf(e))];
   return {
     source: SOURCE,
     effect,
@@ -349,23 +369,23 @@ function resolveCaptureMeta(jsonlPath: string, opts: AgentcoreNormalizeOptions):
 function applicationLogsTask(sessionId: string, drafts: DecisionDraft[], path: string, meta: AgentcoreCaptureMeta | null): string {
   const denies = drafts.filter((d) => d.effect === "deny").length;
   const allows = drafts.filter((d) => d.effect === "allow").length;
-  const mode = str(meta?.mode) ?? "ENFORCE";
-  const auth = str(meta?.auth) ?? "AWS_IAM";
+  const mode = str(meta?.mode) ?? UNKNOWN_MODE;
+  const auth = str(meta?.auth) ?? "UNKNOWN";
   return [
     "Signed artifact for agent rules of engagement (AI red-team scope assurance): the declared allow/deny boundary as a reconstructible, signed packet.",
     "Coding-agent evidence of controls: which tools were declared, what AgentCore Gateway + Dogwood allowed or denied — portable for audit sampling and second-party assurance.",
-    `AgentCore/Dogwood enforce; Colophon makes the decisions portable evidence. APPLICATION_LOGS capture for policy session ${sessionId}: ${drafts.length} Gateway policy evaluations joined on request_id from ${portable(path)} (${allows} allow, ${denies} deny). Session id is capture metadata, not a field in the log body. ${mode} + ${auth}.`,
+    `${slogan(mode)} APPLICATION_LOGS capture for policy session ${sessionId}: ${drafts.length} Gateway policy evaluations joined on request_id from ${portable(path)} (${allows} allow, ${denies} deny). Session id is capture metadata, not a field in the log body. Enforcement mode ${mode}, auth ${auth}, as the capture metadata states them (UNKNOWN where it does not).`,
     "Colophon did not call CloudWatch or EventBridge; this packet is an offline ingest of captured Gateway logs.",
   ].join(" ");
 }
 
-function authorizeActionTask(sessionId: string, drafts: DecisionDraft[], path: string): string {
+function authorizeActionTask(sessionId: string, drafts: DecisionDraft[], path: string, mode: string): string {
   const denies = drafts.filter((d) => d.effect === "deny").length;
   const allows = drafts.filter((d) => d.effect === "allow").length;
   return [
     "Signed artifact for agent rules of engagement (AI red-team scope assurance): the declared allow/deny boundary as a reconstructible, signed packet.",
     "Coding-agent evidence of controls: which tools were declared, what AgentCore Gateway + Dogwood allowed or denied — portable for audit sampling and second-party assurance.",
-    `AgentCore/Dogwood enforce; Colophon makes the decisions portable evidence. Policy session ${sessionId}: ${drafts.length} AuthorizeAction events replayed from ${portable(path)} (${allows} allow, ${denies} deny).`,
+    `${slogan(mode)} Enforcement mode in the events: ${mode}. Policy session ${sessionId}: ${drafts.length} AuthorizeAction events replayed from ${portable(path)} (${allows} allow, ${denies} deny).`,
     "AuthorizeAction fixture replay (Dogwood CLI / span export). APPLICATION_LOGS Gateway ingest is a separate path; neither calls CloudWatch.",
   ].join(" ");
 }
@@ -418,8 +438,7 @@ function normalizeApplicationLogs(
     if (typeof policy["temporal_evaluation_invoked"] === "boolean") {
       reasons.push({ field: "aws.agentcore.policy.temporal_evaluation_invoked", value: policy["temporal_evaluation_invoked"], role: "context" });
     }
-    const mode = str(meta?.mode);
-    if (mode === "LOG_ONLY") reasons.push({ field: "aws.agentcore.gateway.policy.mode", value: mode, role: "context" });
+    reasons.push(...modeReason(str(meta?.mode) ?? UNKNOWN_MODE));
     drafts.push({
       source: SOURCE,
       effect,
@@ -442,7 +461,7 @@ function normalizeApplicationLogs(
       source: SOURCE,
       ingest: "application-logs",
       policy_session_id: sessionId,
-      enforcement_mode: str(meta?.mode) ?? "ENFORCE",
+      enforcement_mode: str(meta?.mode) ?? UNKNOWN_MODE,
       gateway_id: str(meta?.gateway_id) ?? null,
       gateway_url: str(meta?.gateway_url) ?? null,
       policy_engine_id: str(meta?.policy_engine) ?? null,
@@ -492,7 +511,7 @@ export function normalizeAgentcoreDogwood(jsonlPath: string, opts: AgentcoreNorm
         source: SOURCE,
         ingest: "authorize-action",
         policy_session_id: sessionId,
-        enforcement_mode: str(first.enforcement_mode) ?? str(attr(first, "aws.agentcore.gateway.policy.mode")) ?? null,
+        enforcement_mode: modeOfAll(decisionEvents),
         gateway_id: str(first.gateway_id) ?? str(attr(first, "aws.agentcore.policy.target_resource.id")) ?? null,
         policy_engine_arn: str(first.policy_engine_arn) ?? str(attr(first, "aws.agentcore.gateway.policy.arn")) ?? null,
         policy_engine_id: str(first.policy_engine_id) ?? null,
@@ -505,7 +524,7 @@ export function normalizeAgentcoreDogwood(jsonlPath: string, opts: AgentcoreNorm
   }
   return {
     sessionId,
-    task: loaded.task ?? authorizeActionTask(sessionId, drafts, jsonlPath),
+    task: loaded.task ?? authorizeActionTask(sessionId, drafts, jsonlPath, modeOfAll(decisionEvents)),
     drafts,
     evidence,
   };

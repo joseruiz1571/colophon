@@ -269,3 +269,19 @@ The check. The second S91 test takes the first command out of the sealed packet'
 Stated limits. The paths are still relative to the state folder (D51), so the commands run as written on the machine that sealed the packet. Someone handed only the bundle and the public key gives their own two paths. Nothing installs a `colophon` command; the page now says so in effect, by naming what it stands for. Packets sealed before this change keep the old text and still verify.
 
 Author field says who typed (Claude Code); the shape of the fix is the operator's choice between the options put to him, and the wording of the two comments is the builder's to accept.
+
+### D59 · Custody hardening before replay (S93 to S99)
+An adversarial audit on 2026-12-31 attacked the repository's claims and wrote `THREAT_MODEL.md`. Six of its findings are fixed here, before `bundle verify --replay` (COL-12) is built on top of them. No verdict moved into TypeScript (S11).
+
+- **Words.** A Decision is written before the call runs and no result is recorded, so "executed calls" is now "recorded allows", order is "this signed order", and for an `ask` the hook "recorded an escalation". The page's banner says "Custody verified".
+- **COL-05** follows D12 like COL-03: zero allows is not-satisfied.
+- **One snapshot.** The builder copied the trace and then read the live file again, so a call landing between the two left a shorter trace beside a longer assessment, signed. The trace and head are now read once under the writer lock (S63); bytes, counts, evidence and assessment come from that, and the bundle is compared with it before signing. The plugin's marker takes its head from the packet.
+- **Redaction** skipped objects inside arrays. COL-10 caught the survivor and refused to sign, so the cost was a session that could not be sealed and a credential left in the local trace. COL-10 now lists what it scans.
+- **Enforcement mode.** An APPLICATION_LOGS capture with no mode was reported as `ENFORCE`, and its auth as `AWS_IAM`. Both now read `UNKNOWN`. The Record's declared mode is shown as the operator's statement.
+- **Verifier and CLI.** Bindings print as `bound/total`; evidence ids are recomputed; a command line the CLI cannot fully read is refused. For `colophon hook` that refusal is a deny with exit 0, because Claude Code runs the call when a hook exits non-zero. A missing `--record` or `--trace-dir` used to exit 1 there; it is now a deny too.
+
+The README was asked to carry a claim count that matches the spec. It carries none: the count was removed on purpose (issue 26) because it drifted, and S93 now fails if one returns.
+
+Stated limits. A partial binding is counted, not failed: COL-11 is where it reads not-satisfied. `bundle verify` still accepts a packet with no trace or no head. The snapshot takes the lock, so the trace's folder must be writable when a packet is built; `report`, which signs nothing, reads without it (review of PR 27 caught that it had started to need the lock, and that `export finding` still took stray arguments). The Finding export still tags the mode the Record declares. `THREAT_MODEL.md` is the audit's text and was not edited. `catalog_version` stays `0.1.0`: the format did not change, though the text of COL-05 and COL-10 and the rule of COL-05 did. `docs/conference-demo.md` is a dated recording and keeps the old output. Packets sealed before this change still verify, unless an evidence id in one was wrong.
+
+Author field says who typed (Claude Code); the six fixes are the operator's list, and the wording, the `MIXED` mode and the hook's deny on a bad command line are the builder's to accept.

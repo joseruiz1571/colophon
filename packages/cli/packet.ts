@@ -16,8 +16,9 @@ import { EvidenceStore } from "../evidence/store.ts";
 import type { Decision } from "../normalize/decision.ts";
 import { buildNarrative } from "../report/narrative.ts";
 import { buildAssessmentResults, validateOscal } from "../report/oscal.ts";
+import { canonicalSha256 } from "../schema/canonical.ts";
 import type { ColophonRecord } from "../schema/record.ts";
-import { headPath, readTrace, verifyTrace } from "../trace/trace.ts";
+import { headPath, parseTrace, snapshotTrace, verifySnapshot, type TraceHead, type TraceSnapshot } from "../trace/trace.ts";
 
 export type Signer =
   | { mode: "key"; key: string; pub: string; password: string; signingConfig: string }
@@ -30,6 +31,8 @@ export type PacketInput = {
   task: string;
   outRoot: string;
   tracePath: string;
+  /** The frozen trace, when the caller already read it (sealSession counts from it). Taken from tracePath otherwise. */
+  snapshot?: TraceSnapshot;
   record?: { path: string; sigPath: string; record: ColophonRecord };
   selftestPath?: string;
   extraEvidence?: { kind: string; payload: unknown }[];
@@ -45,6 +48,8 @@ export type PacketOutput = {
   sessionId: string;
   source: string;
   task: string;
+  /** The head of the trace this packet holds; the live trace may have grown since. */
+  head: TraceHead;
 };
 
 const CATALOG_PATH = join(import.meta.dir, "../catalog/controls.yaml");
@@ -140,18 +145,29 @@ export function stagePolicies(stage: string, source: string, decisions: Decision
   return out;
 }
 
+/** The enforcement mode a foreign PEP's capture states, from the adapter's binding evidence. Undefined when no adapter evidence says anything about it. */
+function observedEnforcementMode(extra: PacketInput["extraEvidence"]): string | undefined {
+  for (const e of extra ?? []) {
+    const mode = (e.payload as { enforcement_mode?: unknown } | null)?.enforcement_mode;
+    if (e.kind === "agentcore-pep-binding" && typeof mode === "string") return mode;
+  }
+  return undefined;
+}
+
 /** Assess-only: evidence + AR + narrative into <out>/{evidence,report}. No bundle, no signature. */
-export function assessToDir(i: Omit<PacketInput, "signer" | "outRoot" | "name"> & { out: string; verifyCommand: string }): { results: ControlResult[]; decisions: Decision[] } {
+export function assessToDir(i: Omit<PacketInput, "signer" | "outRoot" | "name"> & { out: string; verifyCommand: string }): { results: ControlResult[]; decisions: Decision[]; traceEvidenceId: string } {
   const stage = i.out;
   mkdirSync(join(stage, "report"), { recursive: true });
   mkdirSync(join(stage, "trace"), { recursive: true });
   mkdirSync(join(stage, "catalog"), { recursive: true });
   const start = new Date().toISOString();
 
+  // One read of the live files. Everything below, staged bytes included, comes from it.
+  const snapshot = i.snapshot ?? snapshotTrace(i.tracePath);
   const traceName = basename(i.tracePath);
-  if (!existsSync(headPath(i.tracePath))) throw new Error(`trace is not sealed (${headPath(i.tracePath)} missing); refusing to package a trace without its head commitment`);
-  copyFileSync(i.tracePath, join(stage, "trace", traceName));
-  copyFileSync(headPath(i.tracePath), join(stage, "trace", basename(headPath(i.tracePath))));
+  if (snapshot.head === null) throw new Error(`trace is not sealed (${headPath(i.tracePath)} missing); refusing to package a trace without its head commitment`);
+  writeFileSync(join(stage, "trace", traceName), snapshot.trace);
+  writeFileSync(join(stage, "trace", headPath(traceName)), snapshot.head);
   copyFileSync(CATALOG_PATH, join(stage, "catalog", "controls.yaml"));
   if (i.record) {
     mkdirSync(join(stage, "records"), { recursive: true });
@@ -159,8 +175,8 @@ export function assessToDir(i: Omit<PacketInput, "signer" | "outRoot" | "name"> 
     copyFileSync(i.record.sigPath, join(stage, "records", basename(i.record.sigPath)));
   }
 
-  const traceCheck = verifyTrace(i.tracePath);
-  const decisions = readTrace(i.tracePath);
+  const traceCheck = verifySnapshot(snapshot);
+  const decisions = parseTrace(snapshot.trace);
   const policies = stagePolicies(stage, i.source, decisions, i.record?.record ?? null);
   const store = new EvidenceStore();
   const ids: { record?: string; trace: string; summary: string; selftest?: string; narrative?: string; policies?: string } = { trace: "", summary: "" };
@@ -174,12 +190,13 @@ export function assessToDir(i: Omit<PacketInput, "signer" | "outRoot" | "name"> 
   for (const d of decisions) counts[d.effect]++;
   ids.summary = store.put(i.source, "session-summary", { source: i.source, session_id: i.sessionId, task: i.task, record_sha256: i.record?.record.canonical_sha256 ?? null, decisions: decisions.length, ...counts, deny_rule_ids: [...new Set(decisions.filter((d) => d.effect === "deny").flatMap((d) => d.rule_ids))].sort() }).id;
 
+  const observedMode = observedEnforcementMode(i.extraEvidence);
   const catalog = loadCatalog();
   const baseCtx = { source: i.source, record: i.record?.record ?? null, decisions, trace: traceCheck, store, ids, policies };
   // Pass 1: assess with the limits text only, so the narrative can include the findings.
-  const limitsProbe = buildNarrative({ source: i.source, sessionId: i.sessionId, record: baseCtx.record, task: i.task, decisions, results: [], traceOk: traceCheck.ok, verifyCommand: i.verifyCommand, policies });
+  const limitsProbe = buildNarrative({ source: i.source, sessionId: i.sessionId, record: baseCtx.record, task: i.task, decisions, results: [], traceOk: traceCheck.ok, verifyCommand: i.verifyCommand, policies, observedMode });
   const pass1 = assess({ ...baseCtx, narrative: limitsProbe }, catalog);
-  const narrative = buildNarrative({ source: i.source, sessionId: i.sessionId, record: baseCtx.record, task: i.task, decisions, results: pass1, traceOk: traceCheck.ok, verifyCommand: i.verifyCommand, policies });
+  const narrative = buildNarrative({ source: i.source, sessionId: i.sessionId, record: baseCtx.record, task: i.task, decisions, results: pass1, traceOk: traceCheck.ok, verifyCommand: i.verifyCommand, policies, observedMode });
   ids.narrative = store.put(i.source, "narrative", { path: "report/narrative.md", text: narrative }).id;
   // Pass 2: same checks, now citing the narrative evidence item.
   const results = assess({ ...baseCtx, ids, narrative }, catalog);
@@ -207,16 +224,25 @@ export function assessToDir(i: Omit<PacketInput, "signer" | "outRoot" | "name"> 
   if (!v.ok) throw new Error(`assessment-results.json would not validate against OSCAL ${"1.2.3"}: ${v.errors.join("; ")}`);
   writeFileSync(join(stage, "report", "assessment-results.json"), JSON.stringify(doc, null, 2) + "\n");
   writeFileSync(join(stage, "session.json"), JSON.stringify({ source: i.source, session_id: i.sessionId, task: i.task, start, end, record: i.record ? basename(i.record.path) : null }, null, 2) + "\n");
-  return { results, decisions };
+  return { results, decisions, traceEvidenceId: ids.trace };
 }
 
-export function buildPacket(i: PacketInput): PacketOutput {
+/** Refuse to sign unless the bundle's trace and head are the snapshot, byte for byte, and the trace evidence holds the same decisions. */
+export function assertSnapshotBundled(bundleDir: string, traceName: string, snapshot: TraceSnapshot, evidenceId: string): void {
+  const same = (rel: string, want: string | null) => want !== null && readFileSync(join(bundleDir, "trace", rel), "utf8") === want;
+  if (!same(traceName, snapshot.trace) || !same(headPath(traceName), snapshot.head)) throw new Error(`the bundled ${traceName} or its head is not the snapshot the assessment was made from`);
+  const item = JSON.parse(readFileSync(join(bundleDir, "evidence", `${evidenceId}.json`), "utf8")) as { payload: { decisions: Decision[] } };
+  if (canonicalSha256(item.payload.decisions) !== canonicalSha256(parseTrace(snapshot.trace))) throw new Error("the trace evidence does not hold the decisions in the bundled trace");
+}
+
+export function buildPacket(input: PacketInput): PacketOutput {
+  const i = { ...input, snapshot: input.snapshot ?? snapshotTrace(input.tracePath) };
   const root = join(i.outRoot, i.name);
   const stage = join(root, "stage");
   const bundleDir = join(root, "bundle");
   rmSync(stage, { recursive: true, force: true });
   rmSync(bundleDir, { recursive: true, force: true });
-  let assessed: { results: ControlResult[]; decisions: Decision[] };
+  let assessed: ReturnType<typeof assessToDir>;
   try {
     assessed = assessToDir({ ...i, out: stage, verifyCommand: verifyCommandFor(i.signer, bundleDir) });
   } catch (e) {
@@ -240,6 +266,13 @@ export function buildPacket(i: PacketInput): PacketOutput {
   }
 
   createBundle(stage, bundleDir);
+  try {
+    assertSnapshotBundled(bundleDir, basename(i.tracePath), i.snapshot, assessed.traceEvidenceId);
+  } catch (e) {
+    rmSync(bundleDir, { recursive: true, force: true });
+    rmSync(stage, { recursive: true, force: true });
+    throw new Error(`refusing to sign ${i.name}: ${(e as Error).message}`);
+  }
   const manifest = join(bundleDir, "manifest.json");
   const signaturePath = join(bundleDir, SIGNATURE);
   if (i.signer.mode === "key") signBlobWithKey({ blob: manifest, key: i.signer.key, password: i.signer.password, out: signaturePath, signingConfig: i.signer.signingConfig });
@@ -253,5 +286,5 @@ export function buildPacket(i: PacketInput): PacketOutput {
     rmSync(stage, { recursive: true, force: true });
     throw new Error(`bundle verify failed right after signing ${relative(process.cwd(), bundleDir)}; the bundle was removed: ${outcome.failures.join("; ")}`);
   }
-  return { name: i.name, bundleDir, signaturePath, decisions, results, sessionId: i.sessionId, source: i.source, task: i.task };
+  return { name: i.name, bundleDir, signaturePath, decisions, results, sessionId: i.sessionId, source: i.source, task: i.task, head: JSON.parse(i.snapshot.head!) as TraceHead };
 }

@@ -45,8 +45,8 @@ Club gap-assessment prefers SCF. This exporter does **not** emit SCF control IDs
 | COL-02 Gate fails closed | OWASP LLM06, NIST-800-53 AC-6 | — |
 | COL-03 Refusal names rule and field | NIST-AI-RMF MEASURE 2.6, NIST-800-53 AU-3 | — |
 | COL-04 Trace hash chain | NIST-800-53 AU-9, AU-10 | — |
-| COL-05 Executed calls stayed in Record | OWASP LLM06, NIST-AI-RMF MANAGE 2.2 | — |
-| COL-10 No credentials in packet | OWASP LLM02, NIST-800-53 SC-28 | — |
+| COL-05 Recorded allows stayed in Record | OWASP LLM06, NIST-AI-RMF MANAGE 2.2 | — |
+| COL-10 No listed credential shape in arguments or reasons | OWASP LLM02, NIST-800-53 SC-28 | — |
 
 ## CLI
 
