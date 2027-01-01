@@ -1,0 +1,34 @@
++A `PostToolUse` or `PostToolUseFailure` event appends a harness-reported outcome to `<trace-dir>/<session>.outcomes.jsonl`, a hash chain of its own. It is not a Decision and not an independent witness. `correlation_status` is `matched_allow`, `matched_escalate` (a report of a run after an escalation, not proof a human saw or approved anything), `bypass_after_deny`, or `orphaned_unmediated`. `bundle verify` checks the chain and the `decision_sha256` back-reference. Anomalies are printed and do not by themselves fail verification. A broken chain or a lying back-reference does, and is not signed. `--replay` does not read outcomes. A packet with no outcomes file is unchanged: verify prints no outcome line. The plugin registers both post-tool events on `colophon-plugin.sh outcome`, which never emits a PreToolUse deny.
++
++| # | Claim | Probe | Pass |
++|---|---|---|---|
++| S111 | A PreToolUse allow that carries `agent_id` and `parent_agent_id` is followed by a PostToolUse outcome `matched_allow` / `reported_ok` with those same fields. `session_id` is not copied into `agent_id` or `principal`. The Decision keeps `tool_use_id` and the `claude.tool_use_id` context reason. | `bun test tests/outcome.test.ts -t S111 2>&1 \| tail -5` | 0 fail; ≥ 1 pass |
++| S112 | PostToolUseFailure after an allow is `reported_error` and `matched_allow`. The error text is not stored; the outcome keeps only `output_sha256`. | `bun test tests/outcome.test.ts -t S112 2>&1 \| tail -5` | 0 fail; ≥ 1 pass |
++| S113 | PostToolUse after an escalate is `matched_escalate`. The narrative says this is the harness's report of a run after an escalation, not proof that a human saw or approved anything. | `bun test tests/outcome.test.ts -t S113 2>&1 \| tail -5` | 0 fail; ≥ 1 pass |
++| S114 | PostToolUse after a deny is `bypass_after_deny` and cites that Decision. | `bun test tests/outcome.test.ts -t S114 2>&1 \| tail -5` | 0 fail; ≥ 1 pass |
++| S115 | PostToolUse with no matching PreToolUse is `orphaned_unmediated` and carries no `decision_sha256`. The same event sent to `colophon hook` prints `{}` and appends no Decision. `hook outcome` rejects an unknown flag with exit 1. | `bun test tests/outcome.test.ts -t S115 2>&1 \| tail -5` | 0 fail; ≥ 2 pass |
++| S116 | A credential-shaped tool response is redacted before it is hashed, and the raw value is not in the outcomes file. A credential-shaped `agent_id` is redacted on the Decision. A Decision that still carries one is refused before signing under COL-10. | `bun test tests/outcome.test.ts -t S116 2>&1 \| tail -5` | 0 fail; ≥ 2 pass |
++| S117 | `bundle verify` checks the outcome chain and `decision_sha256` back-references. `bypass_after_deny` and `orphaned_unmediated` are printed and do not by themselves fail verification. A lying back-reference fails. `--replay` counts only Decisions. A packet with no outcomes file prints no outcome line. A broken outcome chain is not signed. | `bun test tests/outcome.test.ts -t S117 2>&1 \| tail -5` | 0 fail; ≥ 3 pass |
++
+ ### F9 · Club Finding export
+ 
+ | # | Claim | Probe | Pass |
+@@ -316,7 +332,7 @@ Not claimed: that a recorded input is true, that a verdict was enforced, that a
+ | # | Claim | Probe | Pass |
+ |---|---|---|---|
+ | S33 | README states the one-sentence product, the design rule, a proves / does-not-prove table, exactly the two commands, and points at STATUS.md. | `grep -c 'Custody is provable. Judgment is not.' README.md; grep -c 'bun install && bun run demo' README.md; grep -c 'bundle verify' README.md; grep -c 'STATUS.md' README.md` | all ≥ 1 |
+-| S34 | STATUS.md has one row per probed claim S1–S67, S80–S110 and A1–A3; every `done` row names the probe run and the session date. | `grep -cE '^\| (S[0-9]+\|A[0-9]+) ' STATUS.md` | `101` |
++| S34 | STATUS.md has one row per probed claim S1–S67, S80–S117 and A1–A3; every `done` row names the probe run and the session date. | `grep -cE '^\| (S[0-9]+\|A[0-9]+) ' STATUS.md` | `108` |
+ | S35 | DECISIONS.md records only decisions made in this repo, each with a rationale; it contains no operator brief. | `grep -ci 'operator brief' DECISIONS.md; grep -c '^### ' DECISIONS.md` | `0`; ≥ 8 |
+ | S36 | `bun test` passes and `bun run typecheck` exits 0. | `bun test 2>&1 \| tail -3; bun run typecheck` | 0 fail; exit 0 |
+ | S37 | `.github/workflows/ci.yml` pins Bun and Cosign 3.x, runs `bun install --frozen-lockfile`, typecheck, `bun test`, `opa test`, `bun run demo`, `bun tests/probes.ts`, asserts a `*.sigstore.json` exists, and runs `bundle verify`; signing in CI is keyless with a pinned certificate identity and issuer. | `grep -E 'cosign-installer\|cosign-release\|bun-version\|frozen-lockfile\|opa test\|bun run demo\|probes.ts\|sigstore.json\|bundle verify\|certificate-identity' .github/workflows/ci.yml \| wc -l` | ≥ 9 |
+diff --git a/tests/probes.ts b/tests/probes.ts
+index d68dac7..881baa2 100644
+--- a/tests/probes.ts
++++ b/tests/probes.ts
+@@ -111,7 +111,7 @@ const P: Probe[] = [
+   { id: "S56", cmd: `$CLI view $OUT/notifier/bundle --pubkey $OUT/keys/cosign.pub --out out/probe/view/a.html >/dev/null; $CLI view "$PWD/$OUT/notifier/bundle" --pubkey "$PWD/$OUT/keys/cosign.pub" --out out/probe/view/b.html >/dev/null; (cd $OUT/notifier/bundle && bun "$OLDPWD/packages/cli/main.ts" view . --pubkey ../../keys/cosign.pub --out "$OLDPWD/out/probe/view/c.html" >/dev/null); cmp out/probe/view/a.html out/probe/view/b.html && cmp out/probe/view/a.html out/probe/view/c.html && cmp out/probe/view/a.html out/probe/view/notifier.html && echo identical; echo "pwd=$( (grep -lF "$PWD" out/probe/view/*.html || true) | wc -l | tr -d ' ')"; echo "home=$( (grep -lF "$HOME" out/probe/view/*.html || true) | wc -l | tr -d ' ')"; rm out/probe/view/a.html out/probe/view/b.html out/probe/view/c.html`, pass: (r) => r.code === 0 && /identical/.test(r.out) && /pwd=0/.test(r.out) && /home=0/.test(r.out), show: (r) => lines(r.out).join(" ") },
+   { id: "S57", cmd: `echo "beside=$(ls $OUT/*/view.html | wc -l | tr -d ' ')"; echo "inside=$( (ls $OUT/*/bundle/view.html 2>/dev/null || true) | wc -l | tr -d ' ')"; echo "verified=$(grep -l '<b>Custody verified</b>' $OUT/*/view.html | wc -l | tr -d ' ')"; for p in $OUT/*/view.html; do n=$(basename $(dirname $p)); cmp -s $p out/probe/view/$n.html || echo "differs $n"; done`, pass: (r) => r.code === 0 && /beside=7/.test(r.out) && /inside=0/.test(r.out) && /verified=7/.test(r.out) && !/differs/.test(r.out), show: (r) => lines(r.out).join(" ") },
+   { id: "S33", cmd: `grep -c 'Custody is provable. Judgment is not.' README.md; grep -c 'bun install && bun run demo' README.md; grep -c 'bundle verify' README.md; grep -c 'STATUS.md' README.md`, pass: (r) => r.code === 0 && lines(r.out).every((l) => Number(l) >= 1) },
+-  { id: "S34", cmd: `grep -cE '^\\| (S[0-9]+|A[0-9]+) ' STATUS.md`, pass: (r) => num(r.out) === 101 },
++  { id: "S34", cmd: `grep -cE '^\\| (S[0-9]+|A[0-9]+) ' STATUS.md`, pass: (r) => num(r.out) === 108 },
