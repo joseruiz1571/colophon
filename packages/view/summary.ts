@@ -54,6 +54,13 @@ function packetSection(m: ViewModel, maxRows: number): string[] {
   const rec = p.records[0];
   out.push(`- **Record:** ${rec ? `\`${plain(rec.name)}\`, sha256 \`${plain(rec.sha256.slice(0, 16))}\`, review due ${plain(rec.reviewDue)}` : "none bound"}`);
   out.push(`- **Tool calls through the hook:** ${decisions.length}${decisions.length ? ` (${tally(decisions.map((d) => d.effect))})` : ""}`);
+  const outcomes = p.outcomes ?? [];
+  const records = outcomes.flatMap((o) => o.records);
+  if (records.length > 0) {
+    out.push(`- **Harness-reported outcomes:** ${records.length}. The harness's own report, not an independent witness.`);
+    if (records.some((o) => o.correlation_status === "matched_escalate")) out.push("- A matched_escalate outcome is the harness's report of a run after an escalation, not proof that a human saw or approved anything.");
+    for (const a of m.lines.filter((l) => l.startsWith("outcome anomaly:"))) out.push(`- **Anomaly:** ${plain(a, 200)}`);
+  }
   out.push(`- **Controls:** ${p.controls.length ? tally(p.controls.map((c) => c.state)) : "none assessed"}`);
   out.push(`- **Manifest root:** \`${plain(p.rootSha256.slice(0, 16))}…\`, ${p.files} files`, "");
   // One row per distinct (effect, rule, tool): what a reviewer samples first.

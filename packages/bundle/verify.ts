@@ -17,7 +17,8 @@ import { basename, dirname, join, relative } from "node:path";
 import { policySetHash, verifyPhaseControls, type ControlResult } from "../catalog/checks.ts";
 import { EvidenceStore, type EvidenceItem } from "../evidence/store.ts";
 import { buildAssessmentResults, validateOscal } from "../report/oscal.ts";
-import { readTrace, verifyTrace } from "../trace/trace.ts";
+import { headPath, readTrace, verifyTrace } from "../trace/trace.ts";
+import { verifyOutcomeSnapshot } from "../trace/outcome.ts";
 import { loadRecord, verifyRecordHashes, type ColophonRecord } from "../schema/record.ts";
 import { sha256Hex } from "../schema/canonical.ts";
 import type { ReplayLimits } from "../policy/isolated.ts";
@@ -243,6 +244,30 @@ function verifyAt(o: VerifyBundleOptions, dir: string): VerifyOutcome {
       const stray = decisions.filter((d) => d.record_sha256 && !recordHashes.has(d.record_sha256));
       if (stray.length > 0) failures.push(`trace: ${f}: ${bound.length}/${decisions.length} decisions bound to verified record; ${stray.length} carry record_sha256 ${stray[0]!.record_sha256} which is not a verified bundled record`);
       else lines.push(`trace: ${f} ok (${tv.lines} decisions, chain intact${tv.sealed ? ", head commitment matches" : ", NO head commitment"}, ${bound.length}/${decisions.length} decisions bound to verified record)`);
+    }
+  }
+
+  // 5a. Harness-reported outcomes, only when the packet has the directory.
+  //     A packet sealed before outcomes existed has no such directory and this
+  //     prints nothing. Anomalies are reported; they do not fail verification.
+  //     A broken chain or a decision_sha256 that does not cite the Decision it
+  //     names does fail. Replay below never sees these lines: they are not Decisions.
+  const outcomesDir = join(dir, "outcomes");
+  if (existsSync(outcomesDir)) {
+    const cited = replayable.flatMap((t) => t.decisions);
+    for (const f of listFiles(outcomesDir).filter((p) => p.endsWith(".jsonl"))) {
+      try {
+        const hp = join(outcomesDir, headPath(f));
+        const ov = verifyOutcomeSnapshot({ trace: readFileSync(join(outcomesDir, f), "utf8"), head: existsSync(hp) ? readFileSync(hp, "utf8") : null }, cited);
+        if (!ov.ok) {
+          failures.push(`outcome: ${f}: ${ov.reason}`);
+          continue;
+        }
+        lines.push(`outcome: ${f} ok (${ov.lines} harness-reported outcomes, chain intact${ov.sealed ? ", head commitment matches" : ", NO head commitment"})`);
+        for (const a of ov.anomalies) lines.push(`outcome anomaly: ${f}: ${a}`);
+      } catch (e) {
+        failures.push(`outcome: ${f}: ${(e as Error).message}`);
+      }
     }
   }
 

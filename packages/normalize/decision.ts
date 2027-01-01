@@ -40,6 +40,15 @@ export type Decision = {
   query?: string;
   /** Every place evaluated_input differs from what OPA received. Absent when it is verbatim. */
   redaction_loss?: RedactionLoss[];
+  /**
+   * Copied from hook input only when the harness supplied them. Absent means
+   * unknown. session_id is never written into these (D62).
+   */
+  agent_id?: string;
+  parent_agent_id?: string;
+  principal?: string;
+  grant_ref?: string;
+  tool_use_id?: string;
   ts: string;
   prev_sha256: string | null;
   this_sha256: string;
@@ -98,9 +107,7 @@ export function redactString(v: string): string {
 
 /** One value with no property name of its own (an array element, or a structured reason value), redacted at every depth. */
 function redactElement(v: unknown): unknown {
-  if (typeof v === "string") return redactString(v);
-  if (Array.isArray(v)) return v.map(redactElement);
-  return v !== null && typeof v === "object" ? redactArgs(v) : v;
+  return redactValue(v);
 }
 
 /** Replace secret-looking values with a commitment (sha256:<hex>) so the packet can prove which value was seen without holding it; truncate long strings. Never throws. */
@@ -133,6 +140,48 @@ function commit(v: unknown): string {
   return "sha256:" + sha256Hex(typeof v === "string" ? v : canonicalize(v ?? null));
 }
 
+/** Any JSON value, redacted the same way arguments are. Objects keep policy-bearing keys untruncated. */
+export function redactValue(v: unknown): unknown {
+  if (typeof v === "string") return redactString(v);
+  if (Array.isArray(v)) return v.map(redactValue);
+  if (v !== null && typeof v === "object") return redactArgs(v);
+  return v;
+}
+
+export const ACTOR_KEYS = ["agent_id", "parent_agent_id", "principal", "grant_ref", "tool_use_id"] as const;
+export type ActorKey = (typeof ACTOR_KEYS)[number];
+export type ActorFields = Partial<Record<ActorKey, string>>;
+
+/**
+ * Actor fields the caller actually supplied, as non-empty strings. Keys that
+ * are missing, empty, or not strings are omitted. session_id is not a key
+ * here, so it cannot be copied into agent_id or principal.
+ */
+export function actorFrom(input: Partial<Record<ActorKey, unknown>>): ActorFields {
+  const out: ActorFields = {};
+  for (const k of ACTOR_KEYS) {
+    const v = input[k];
+    if (typeof v === "string" && v.length > 0) out[k] = v;
+  }
+  return out;
+}
+
+/** Redact actor strings in place of the raw value. Empty results are omitted. */
+export function redactActorFields<T extends ActorFields>(draft: T): T {
+  const out = { ...draft };
+  for (const k of ACTOR_KEYS) {
+    const v = out[k];
+    if (typeof v !== "string" || v.length === 0) {
+      delete out[k];
+      continue;
+    }
+    const redacted = redactString(v);
+    if (redacted.length === 0) delete out[k];
+    else out[k] = redacted;
+  }
+  return out;
+}
+
 export function argsSha256(args: unknown): string {
   return canonicalSha256(args ?? {});
 }
@@ -144,7 +193,7 @@ function redactReasons(reasons: Reason[]): Reason[] {
 
 /** Chain a draft onto `prev` (null for the first decision) and seal it with this_sha256. */
 export function sealDecision(draft: DecisionDraft, prev: Decision | null): Decision {
-  const unsealed = { ...draft, reasons: redactReasons(draft.reasons), prev_sha256: prev ? prev.this_sha256 : null };
+  const unsealed = { ...redactActorFields(draft), reasons: redactReasons(draft.reasons), prev_sha256: prev ? prev.this_sha256 : null };
   const decision: Decision = { ...unsealed, this_sha256: canonicalSha256(unsealed) };
   const v = validateDecision(decision);
   if (!v.ok) throw new Error(`decision invalid: ${formatErrors(v)}`);

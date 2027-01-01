@@ -15,8 +15,8 @@ import { loadScenario, runScenario } from "../gate/agent.ts";
 import { bindRecord, lintRecord, recordSignaturePath, runGate, type KeylessIdentity } from "../gate/server.ts";
 import { serveUpstream } from "../gate/upstream.ts";
 import { findingsFromDir, validateFinding, writeFindings, buildFindings } from "../export/finding/index.ts";
-import { runHook, sealSession, settingsSnippet } from "../hook/index.ts";
-import { pluginHook, pluginSeal, pluginStart } from "../plugin/index.ts";
+import { isPostToolEvent, recordOutcome, runHook, sealSession, settingsSnippet } from "../hook/index.ts";
+import { pluginHook, pluginOutcome, pluginSeal, pluginStart } from "../plugin/index.ts";
 import { draftDeclaration, readSources, renderDraft, summarize } from "../init/index.ts";
 import { oscalVersionOf, validateOscal } from "../report/oscal.ts";
 import { buildRecord, loadDeclaration, loadRecord, verifyRecordHashes } from "../schema/record.ts";
@@ -64,12 +64,13 @@ const USAGE = `colophon — signed session packets for AI agent tool use
   record verify <record> --pubkey <cosign.pub> | --hash-only
   record lint <record>
   gate serve --record <r> --pubkey <pub> --trace <file> --session <id> [--self-test] --upstream <cmd...>
-  hook --record <r> (--pubkey <pub> | <identity>) --trace-dir <dir>        (Claude Code PreToolUse on stdin → decision on stdout)
+  hook --record <r> (--pubkey <pub> | <identity>) --trace-dir <dir>        (Claude Code PreToolUse on stdin → decision on stdout; PostToolUse records a harness-reported outcome and prints {})
+  hook outcome --trace-dir <dir>                                            (PostToolUse or PostToolUseFailure on stdin → one harness-reported outcome; prints {})
   hook settings --record <r> (--pubkey <pub> | <identity>) --trace-dir <dir> [--bun <path>]   (prints the .claude/settings.json fragment)
   seal --session <id> --trace-dir <dir> --record <r> --pubkey <pub> --key <cosign.key> [--password <pw>] --out <dir> [--name <n>]
   seal --session <id> --trace-dir <dir> --record <r> --keyless <identity> --out <dir> [--name <n>]   (CI: ambient OIDC)
   summary <bundle>... (--pubkey <pub> | <identity>) [--out <file.md>] [--title <t>] [--link <url>]   (Markdown for a PR comment)
-  plugin <start|hook|seal>   (the Claude Code plugin's three hooks: event on stdin; state in CLAUDE_PLUGIN_DATA, COLOPHON_HOME or ~/.colophon)
+  plugin <start|hook|outcome|seal>   (Claude Code plugin hooks: event on stdin; state in CLAUDE_PLUGIN_DATA, COLOPHON_HOME or ~/.colophon)
   upstream demo
   agent run --scenario <yaml> --record <r> --pubkey <pub> --out <dir> [--list-tools]
   trace verify <file>
@@ -205,9 +206,30 @@ async function main(argv: string[]): Promise<number> {
     return 0;
   }
 
+  if (cmd === "hook" && sub === "outcome") {
+    const raw = await Bun.stdin.text();
+    const r = recordOutcome(raw, { traceDir: str(flags, "trace-dir") });
+    out("{}");
+    process.stderr.write(`colophon-hook: ${r.note}\n`);
+    return 0;
+  }
+
   if (cmd === "hook") {
     // Exit 0 with a JSON decision is the documented path; a deny is a decision, not a failure.
     const raw = await Bun.stdin.text();
+    // A post-tool event is not a decision. The tool already ran, so this answers {} and never appends a deny.
+    if (isPostToolEvent(raw)) {
+      const traceDir = str(flags, "trace-dir", false);
+      if (problems.length > 0 || !traceDir) {
+        out("{}");
+        process.stderr.write(`colophon-hook: harness-reported outcome not recorded (${[...problems, !traceDir ? "missing --trace-dir" : ""].filter(Boolean).join("; ")})\n`);
+        return 0;
+      }
+      const r = recordOutcome(raw, { traceDir });
+      out("{}");
+      process.stderr.write(`colophon-hook: ${r.note}\n`);
+      return 0;
+    }
     // An unusable command line (a bad flag, a missing one, half an identity) is a deny like any other unusable Record, not a crash: the hook answers every call.
     let keyless: KeylessIdentity | undefined;
     const startup = [...problems];
@@ -283,6 +305,12 @@ async function main(argv: string[]): Promise<number> {
       process.stderr.write(`colophon-plugin: ${o.hookSpecificOutput.permissionDecision} ${o.hookSpecificOutput.permissionDecisionReason.slice(0, 120)}\n`);
       return 0;
     }
+    if (sub === "outcome") {
+      const r = pluginOutcome(raw);
+      out(JSON.stringify(r.body));
+      process.stderr.write(`colophon-plugin: ${r.note}\n`);
+      return 0;
+    }
     if (sub === "start") {
       out(JSON.stringify(pluginStart(raw)));
       return 0;
@@ -293,7 +321,7 @@ async function main(argv: string[]): Promise<number> {
       if (r.sealed) out(`SIGNATURE: ${join(r.sealed.bundle, "manifest.sigstore.json")}`);
       return 0;
     }
-    fail("plugin <start|hook|seal>");
+    fail("plugin <start|hook|outcome|seal>");
   }
 
   if (cmd === "upstream" && sub === "demo") {

@@ -9,7 +9,7 @@ import YAML from "yaml";
 import type { EvidenceStore } from "../evidence/store.ts";
 import { CitationError } from "../evidence/store.ts";
 import { decide } from "../gate/eval.ts";
-import { bindingReasons, CREDENTIAL_PATTERN, type Decision } from "../normalize/decision.ts";
+import { ACTOR_KEYS, bindingReasons, CREDENTIAL_PATTERN, type Decision } from "../normalize/decision.ts";
 import { sha256Hex } from "../schema/canonical.ts";
 import type { ColophonRecord } from "../schema/record.ts";
 import type { TraceVerification } from "../trace/trace.ts";
@@ -50,6 +50,8 @@ export type AssessContext = {
   narrative: string;
   /** Policy files staged into the packet (empty when nothing binds the verdicts to a policy text). */
   policies?: StagedPolicy[];
+  /** Harness-reported outcomes, when the packet has any. Actor fields on them are scanned by COL-10. */
+  outcomes?: readonly { tool?: string; agent_id?: string; parent_agent_id?: string; principal?: string; grant_ref?: string; tool_use_id?: string }[];
 };
 
 /** Same pattern redaction commits on (normalize/decision.ts); a survivor here is a redaction gap, and the packet builder refuses to sign it. */
@@ -69,6 +71,15 @@ function scanForSecrets(value: unknown): string | null {
     }
   }
   return null;
+}
+
+function actorFields(v: { agent_id?: string; parent_agent_id?: string; principal?: string; grant_ref?: string; tool_use_id?: string }): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const k of ACTOR_KEYS) {
+    const value = v[k];
+    if (typeof value === "string") out[k] = value;
+  }
+  return out;
 }
 
 /** The declared policy set's commitment: SHA-256 over the per-policy hashes, sorted, newline-joined, with a trailing newline (the shell form is `shasum -a 256 *.cedar | awk '{print $1}' | sort | shasum -a 256`). */
@@ -184,13 +195,18 @@ const checks: Record<string, Check> = {
   },
 
   "secrets-redacted": (ctx, control) => {
-    // Scan the redacted view, the evaluated arguments AND the reasons: each is a
-    // place the same value can hide.
+    // Scan the redacted view, the evaluated arguments, the reasons and the actor
+    // fields: each is a place the same value can hide. session_id is not an actor field.
     for (const d of ctx.decisions) {
-      const hit = scanForSecrets({ args: d.args_redacted ?? {}, evaluated: d.evaluated_input?.call.arguments ?? {}, reasons: d.reasons });
+      const hit = scanForSecrets({ args: d.args_redacted ?? {}, evaluated: d.evaluated_input?.call.arguments ?? {}, reasons: d.reasons, actors: actorFields(d) });
       if (hit) return { control, state: "not-satisfied", rationale: `Decision ${d.call_index ?? "?"} (${d.tool}) carries a credential-shaped value (${hit}).`, cited: [ctx.ids.trace] };
     }
-    return { control, state: "satisfied", rationale: `${ctx.decisions.length} decisions scanned (redacted arguments, evaluated arguments and reasons); no string value at any depth matches a listed credential shape. Property names and other fields are not scanned.`, cited: [ctx.ids.trace] };
+    for (const o of ctx.outcomes ?? []) {
+      const hit = scanForSecrets(actorFields(o));
+      if (hit) return { control, state: "not-satisfied", rationale: `A harness-reported outcome on ${o.tool ?? "unknown"} carries a credential-shaped actor field (${hit}).`, cited: [ctx.ids.trace] };
+    }
+    const extra = (ctx.outcomes?.length ?? 0) > 0 ? ` ${ctx.outcomes!.length} harness-reported outcomes' actor fields scanned too.` : "";
+    return { control, state: "satisfied", rationale: `${ctx.decisions.length} decisions scanned (redacted arguments, evaluated arguments, reasons and actor fields); no string value at any depth matches a listed credential shape.${extra} Property names and other fields are not scanned.`, cited: [ctx.ids.trace] };
   },
 
   "policy-bound": (ctx, control) => {

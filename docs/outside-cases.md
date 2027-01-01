@@ -71,7 +71,7 @@ The limit that remains is the class, and it is stated rather than fixed. A crede
 ### 1.5 What would change the answer
 
 - **A content rule.** A write whose content matches the credential pattern could be denied or put to a person. Verdicts come only from Rego (S11), so the hook would pass the policy a flag and never the content. Not built.
-- **The other half of the record.** A PostToolUse hook would record what the person chose and whether the call ran. Not built ([`claude-code.md`](claude-code.md)).
+- **The other half of the record.** PostToolUse and PostToolUseFailure now append a harness-reported outcome (D62): the harness's own report of a later run, chained separately and able to cite the Decision. That report does not record what the person chose, and it is not an independent witness of whether the call ran ([`claude-code.md`](claude-code.md)).
 
 Neither would make the hook a secret scanner. Scanning every pull request stays the control for that.
 

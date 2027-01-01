@@ -51,9 +51,10 @@ function lockIsStale(lock: string): boolean {
  * One writer at a time per trace (S63). Two hook processes that opened the same
  * trace used to each seal their Decision against the same predecessor, so both
  * succeeded and the chain no longer verified. The lock covers read-last, seal,
- * append and head rewrite as one step.
+ * append and head rewrite as one step. Outcome writes take this same lock
+ * first, so a Decision and the report that cites it cannot pass each other.
  */
-function withLock<T>(tracePath: string, fn: () => T): T {
+export function withTraceLock<T>(tracePath: string, fn: () => T): T {
   const lock = tracePath + ".lock";
   const deadline = Date.now() + LOCK_WAIT_MS;
   for (;;) {
@@ -93,7 +94,7 @@ export class TraceWriter {
 
   constructor(public readonly path: string) {
     mkdirSync(dirname(path), { recursive: true });
-    withLock(path, () => {
+    withTraceLock(path, () => {
       if (existsSync(path)) {
         // Resuming an existing trace: it must verify (including its seal, if any) or we refuse to append to it.
         const v = verifyTrace(path);
@@ -127,14 +128,14 @@ export class TraceWriter {
 
   /** Write the terminal commitment from what is on disk now, so truncation is detectable. */
   seal(now: Date = new Date()): TraceHead {
-    return withLock(this.path, () => {
+    return withTraceLock(this.path, () => {
       this.reload();
       return this.writeHead(now);
     });
   }
 
   append(draft: DecisionDraft): Decision {
-    return withLock(this.path, () => {
+    return withTraceLock(this.path, () => {
       this.reload();
       const sealed = sealDecision(draft, this.last);
       appendFileSync(this.path, JSON.stringify(sealed) + "\n");
@@ -173,10 +174,14 @@ export type TraceSnapshot = { trace: string; head: string | null };
 export function snapshotTrace(path: string): TraceSnapshot {
   // Checked first, so a wrong path is reported as that and not as a lock that cannot be created.
   if (!existsSync(path)) throw new Error(`no trace at ${path}`);
-  return withLock(path, () => readPair(path));
+  return withTraceLock(path, () => readTracePair(path));
 }
 
-const readPair = (path: string): TraceSnapshot => ({ trace: readFileSync(path, "utf8"), head: existsSync(headPath(path)) ? readFileSync(headPath(path), "utf8") : null });
+/** The trace and its head as one read, with no lock. The caller holds the lock, or accepts a race (peekTrace). */
+export function readTracePair(path: string): TraceSnapshot {
+  if (!existsSync(path)) throw new Error(`no trace at ${path}`);
+  return { trace: readFileSync(path, "utf8"), head: existsSync(headPath(path)) ? readFileSync(headPath(path), "utf8") : null };
+}
 
 /**
  * The same pair for a reader that signs nothing (`report`): no lock, so the
@@ -186,10 +191,10 @@ const readPair = (path: string): TraceSnapshot => ({ trace: readFileSync(path, "
  */
 export function peekTrace(path: string): TraceSnapshot {
   if (!existsSync(path)) throw new Error(`no trace at ${path}`);
-  let pair = readPair(path);
+  let pair = readTracePair(path);
   for (let i = 0; i < 20 && pair.head !== null && !verifySnapshot(pair).ok; i++) {
     sleepSync(5);
-    pair = readPair(path);
+    pair = readTracePair(path);
   }
   return pair;
 }

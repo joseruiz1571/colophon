@@ -1,9 +1,10 @@
 #!/bin/sh
-# Colophon Claude Code plugin: the one command behind all three hooks.
+# Colophon Claude Code plugin: the one command behind the hooks.
 #
-#   colophon-plugin.sh start [data-dir]   SessionStart: install dependencies once, then `colophon plugin start`
-#   colophon-plugin.sh hook  [data-dir]   PreToolUse:   `colophon plugin hook`, fail closed
-#   colophon-plugin.sh seal  [data-dir]   SessionEnd:   `colophon plugin seal`
+#   colophon-plugin.sh start   [data-dir]   SessionStart: install dependencies once, then `colophon plugin start`
+#   colophon-plugin.sh hook    [data-dir]   PreToolUse:   `colophon plugin hook`, fail closed
+#   colophon-plugin.sh outcome [data-dir]   PostToolUse / PostToolUseFailure: `colophon plugin outcome`
+#   colophon-plugin.sh seal    [data-dir]   SessionEnd:   `colophon plugin seal`
 #
 # Claude Code lets a PreToolUse call through when its hook exits non-zero
 # without a decision. So in hook mode this wrapper prints a deny itself
@@ -11,6 +12,9 @@
 # no bun, dependencies not installed, a crash, an empty answer. Those denies
 # carry no trace line, because nothing that writes the trace could run.
 # Every other refusal comes from gate.rego through `colophon plugin hook`.
+#
+# outcome mode must not do that. The tool already ran. A failure prints {}
+# and exits 0, and never a PreToolUse deny.
 
 mode="$1"
 data="$2"
@@ -65,6 +69,23 @@ case "$mode" in
     esac
     exit 0
     ;;
+  outcome)
+    # The tool already ran. Never synthesize a PreToolUse deny from this mode.
+    if [ -z "$bun" ] || [ ! -f "$stamp" ]; then
+      echo "colophon-plugin: harness-reported outcome not recorded (bun or dependencies missing)" >&2
+      printf '{}\n'
+      exit 0
+    fi
+    out=$("$bun" "$cli" plugin outcome)
+    status=$?
+    if [ "$status" -ne 0 ] || [ -z "$out" ]; then
+      echo "colophon-plugin: outcome command failed; nothing recorded" >&2
+      printf '{}\n'
+      exit 0
+    fi
+    printf '%s\n' "$out"
+    exit 0
+    ;;
   start)
     [ -n "$bun" ] || say "bun is not installed or not on PATH, so every tool call in this session will be refused. Install bun 1.4 or later, plus opa and cosign 3, and start a new session."
     lock=$(cksum < "$root/bun.lock" 2>/dev/null)
@@ -86,7 +107,7 @@ case "$mode" in
     exec "$bun" "$cli" plugin seal
     ;;
   *)
-    echo "usage: colophon-plugin.sh <start|hook|seal> [data-dir]" >&2
+    echo "usage: colophon-plugin.sh <start|hook|outcome|seal> [data-dir]" >&2
     exit 2
     ;;
 esac

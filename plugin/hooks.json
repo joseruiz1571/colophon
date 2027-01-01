@@ -1,5 +1,5 @@
 {
-  "description": "Colophon: every tool call is decided against a signed Declaration (PreToolUse), and the session is sealed into a signed packet when it ends (SessionEnd). SessionStart installs dependencies once, signs the Record, and seals any earlier session left unsealed.",
+  "description": "Colophon: every tool call is decided against a signed Declaration (PreToolUse). PostToolUse and PostToolUseFailure record the harness's own report of what it says happened after the call, which is not an independent witness. The session is sealed into a signed packet when it ends (SessionEnd). SessionStart installs dependencies once, signs the Record, and seals any earlier session left unsealed.",
   "hooks": {
     "SessionStart": [
       {
@@ -13,6 +13,22 @@
         "matcher": "",
         "hooks": [
           { "type": "command", "command": "sh \"${CLAUDE_PLUGIN_ROOT}/plugin/bin/colophon-plugin.sh\" hook \"${CLAUDE_PLUGIN_DATA}\"", "timeout": 30 }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "",
+        "hooks": [
+          { "type": "command", "command": "sh \"${CLAUDE_PLUGIN_ROOT}/plugin/bin/colophon-plugin.sh\" outcome \"${CLAUDE_PLUGIN_DATA}\"", "timeout": 30 }
+        ]
+      }
+    ],
+    "PostToolUseFailure": [
+      {
+        "matcher": "",
+        "hooks": [
+          { "type": "command", "command": "sh \"${CLAUDE_PLUGIN_ROOT}/plugin/bin/colophon-plugin.sh\" outcome \"${CLAUDE_PLUGIN_DATA}\"", "timeout": 30 }
         ]
       }
     ],
