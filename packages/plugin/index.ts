@@ -1,15 +1,17 @@
 /**
  * Colophon as a Claude Code plugin: the hook and seal of packages/hook, wired
- * by one install. Three entry points, one per Claude Code hook event:
+ * by one install. One entry point per Claude Code hook event:
  *
  *   start  (SessionStart)  make sure this machine has a key pair, sign the
  *                          Declaration in force for this project as a Record,
  *                          pin it to the session, and seal any earlier
  *                          session whose packet is missing or stale.
- *   hook   (PreToolUse)    bind the session's pinned Record and decide the
- *                          call through gate.rego (runHook, unchanged).
- *   seal   (SessionEnd)    seal the session's trace into a signed, verified
- *                          packet with a view.html beside it.
+ *   hook     (PreToolUse)            bind the session's pinned Record and decide the
+ *                                    call through gate.rego (runHook, unchanged).
+ *   outcome  (PostToolUse,           record a harness-reported outcome. The tool
+ *             PostToolUseFailure)    already ran; this never emits a deny.
+ *   seal     (SessionEnd)            seal the session's trace into a signed, verified
+ *                                    packet with a view.html beside it.
  *
  * Everything lives under one state folder: Claude Code's per-plugin data
  * folder (CLAUDE_PLUGIN_DATA), else COLOPHON_HOME, else ~/.colophon. Nothing
@@ -34,7 +36,8 @@ import { basename, isAbsolute, join, resolve } from "node:path";
 import YAML from "yaml";
 import { generateKeyPair, offlineSigningConfig, signBlobWithKey, verifyBlob } from "../bundle/sign.ts";
 import { recordSignaturePath } from "../gate/server.ts";
-import { runHook, safeSessionId, sealSession, tracePathFor, type HookOutput } from "../hook/index.ts";
+import { outcomePathFor, recordOutcome, runHook, safeSessionId, sealSession, tracePathFor, type HookOutput } from "../hook/index.ts";
+import { readOutcomeHead } from "../trace/outcome.ts";
 import { buildRecord, loadDeclaration, type ColophonRecord } from "../schema/record.ts";
 import { headPath, type TraceHead } from "../trace/trace.ts";
 import { buildViewModel, renderView } from "../view/index.ts";
@@ -66,7 +69,17 @@ export type Pin = {
   pinned_at: string;
 };
 
-export type SealMarker = { session_id: string; last_sha256: string | null; lines: number; bundle: string; view: string; sealed_at: string };
+export type SealMarker = {
+  session_id: string;
+  last_sha256: string | null;
+  lines: number;
+  bundle: string;
+  view: string;
+  sealed_at: string;
+  /** Present only when the sealed packet included harness-reported outcomes. */
+  outcomes_last_sha256?: string | null;
+  outcomes_lines?: number;
+};
 
 /** The one folder the plugin writes to. */
 export function stateRoot(env: Env = process.env): string {
@@ -263,6 +276,23 @@ export function pluginHook(raw: string, env: Env = process.env): HookOutput {
   return r.output;
 }
 
+/** PostToolUse or PostToolUseFailure. Records a harness-reported outcome, or records nothing. Never a PreToolUse deny. */
+export function pluginOutcome(raw: string, env: Env = process.env): { body: Record<string, unknown>; note: string } {
+  const root = stateRoot(env);
+  const e = parseEvent(raw);
+  const sessionId = text(e.session_id);
+  if (!sessionId) return { body: {}, note: "no session id; harness-reported outcome not recorded" };
+  const cwd = text(e.cwd) ?? process.cwd();
+  let traceDir: string;
+  try {
+    traceDir = ensurePin(root, sessionId, cwd, env).trace_dir;
+  } catch (err) {
+    return { body: {}, note: `harness-reported outcome not recorded: ${(err as Error).message}` };
+  }
+  const r = recordOutcome(raw, { traceDir });
+  return { body: {}, note: r.note };
+}
+
 export function markerPath(pin: Pin): string {
   return join(pin.packet_root, safeSessionId(pin.session_id), "sealed.json");
 }
@@ -277,16 +307,22 @@ function readHead(tracePath: string): TraceHead | null {
   }
 }
 
-/** True when the session has a trace and its packet is missing or older than the trace's last line. */
+/** True when the session has a trace or outcomes and its packet is missing or older than either head. */
 export function needsSeal(pin: Pin): boolean {
   const trace = tracePathFor(pin.trace_dir, pin.session_id);
-  if (!existsSync(trace)) return false;
-  const head = readHead(trace);
+  const outcomes = outcomePathFor(pin.trace_dir, pin.session_id);
+  const hasTrace = existsSync(trace);
+  const hasOutcomes = existsSync(outcomes);
+  if (!hasTrace && !hasOutcomes) return false;
+  const head = hasTrace ? readHead(trace) : null;
+  const ohead = hasOutcomes ? readOutcomeHead(outcomes) : null;
   const m = markerPath(pin);
   if (!existsSync(m)) return true;
   try {
     const marker = JSON.parse(readFileSync(m, "utf8")) as SealMarker;
-    return marker.last_sha256 !== (head?.last_sha256 ?? null) || marker.lines !== (head?.lines ?? -1);
+    const decisionStale = hasTrace && (marker.last_sha256 !== (head?.last_sha256 ?? null) || marker.lines !== (head?.lines ?? -1));
+    const outcomesStale = hasOutcomes ? marker.outcomes_lines !== ohead?.lines || marker.outcomes_last_sha256 !== (ohead?.last_sha256 ?? null) : marker.outcomes_lines !== undefined && marker.outcomes_lines !== 0;
+    return decisionStale || outcomesStale;
   } catch {
     return true;
   }
@@ -320,7 +356,15 @@ export function sealPinned(root: string, pin: Pin, env: Env = process.env): Seal
     const m = buildViewModel({ dir: p.bundleDir, pubkey: keys.pub });
     writeAtomic(view, renderView(m));
     if (!m.ok) throw new Error(`packet ${p.bundleDir} sealed but the view did not verify: ${m.failures.join("; ")}`);
-    const marker: SealMarker = { session_id: pin.session_id, last_sha256: p.head.last_sha256, lines: p.head.lines, bundle: resolve(p.bundleDir), view: resolve(view), sealed_at: new Date().toISOString() };
+    const marker: SealMarker = {
+      session_id: pin.session_id,
+      last_sha256: p.head.last_sha256,
+      lines: p.head.lines,
+      bundle: resolve(p.bundleDir),
+      view: resolve(view),
+      sealed_at: new Date().toISOString(),
+      ...(p.outcomesHead ? { outcomes_last_sha256: p.outcomesHead.last_sha256, outcomes_lines: p.outcomesHead.lines } : {}),
+    };
     writeAtomic(markerPath(pin), JSON.stringify(marker, null, 2) + "\n");
     writeAtomic(join(pin.packet_root, "latest.json"), JSON.stringify(marker, null, 2) + "\n");
     return { sessionId: pin.session_id, bundle: marker.bundle, view: marker.view, decisions: p.decisions.length, satisfied: p.results.filter((r) => r.state === "satisfied").length, controls: p.results.length };
