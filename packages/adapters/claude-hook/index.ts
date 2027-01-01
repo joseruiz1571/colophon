@@ -11,7 +11,7 @@
  */
 import { readFileSync } from "node:fs";
 import { packetPath as portable } from "../../gate/paths.ts";
-import { argsSha256, redactArgs, redactString, type DecisionDraft, type Effect } from "../../normalize/decision.ts";
+import { actorFrom, argsSha256, redactArgs, redactString, type DecisionDraft, type Effect } from "../../normalize/decision.ts";
 
 export const SOURCE = "claude-hook";
 
@@ -21,6 +21,11 @@ export type HookEvent = {
   cwd?: string;
   tool_name: string;
   tool_input: Record<string, unknown>;
+  tool_use_id?: string;
+  agent_id?: string;
+  parent_agent_id?: string;
+  principal?: string;
+  grant_ref?: string;
   ts?: string;
   hook_response?: { hookSpecificOutput?: { permissionDecision?: string; permissionDecisionReason?: string } };
 };
@@ -59,6 +64,7 @@ export function normalizeHookEvent(e: HookEvent, index: number): DecisionDraft {
     args_redacted: redactArgs(input),
     session_id: e.session_id,
     call_index: index,
+    ...actorFrom(e),
     ts: e.ts ?? new Date(0).toISOString(),
   };
 }
