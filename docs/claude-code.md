@@ -14,7 +14,7 @@ The repository is a Claude Code plugin and its own marketplace. In Claude Code:
 /plugin install colophon --marketplace joseruiz1571/colophon
 ```
 
-(On a Claude Code older than 2.1.275: `/plugin marketplace add joseruiz1571/colophon`, then `/plugin install colophon@colophon`.) It needs `bun` ≥ 1.4, `opa` and `cosign` 3.x on the path, as below. Start a new session. From then on:
+(On a Claude Code older than 2.1.275: `/plugin marketplace add joseruiz1571/colophon`, then `/plugin install colophon@colophon`.) It needs `bun` \u2265 1.4, `opa` and `cosign` 3.x on the path, as below. Start a new session. From then on:
 
 - **Session start.** The plugin installs its dependencies once from the lockfile, makes a cosign key pair for this machine if it has none, signs the Declaration in force as a Record, and pins it to the session. A message says which Declaration and where the packet will go.
 - **Every tool call.** The same hook as below decides it against the pinned Record. If the hook cannot run at all (no `bun`, dependencies missing, a crash), the call is refused, not let through.
@@ -28,7 +28,7 @@ What the plugin's signature means, and what it does not: DECISIONS D51 to D53. T
 
 ## Prerequisites
 
-`bun` ≥ 1.4, `opa`, `cosign` 3.x. A cosign key pair (the demo's throwaway pair under `out/demo/keys` works for a trial; use your own for anything you will hand to someone).
+`bun` \u2265 1.4, `opa`, `cosign` 3.x. A cosign key pair (the demo's throwaway pair under `out/demo/keys` works for a trial; use your own for anything you will hand to someone).
 
 ## 1. Declare
 
@@ -64,7 +64,7 @@ defaults:
   data_class: internal               # the label Claude Code never sends
 ```
 
-Tool names are Colophon's projections of Claude Code's: `Write` → `fs.write`, `Bash` → `shell.exec`, `WebFetch` → `net.fetch`, `WebSearch` → `net.search`, `mcp__server__tool` → `mcp.server.tool`. Anything not declared is refused (`COL-GATE-UNKNOWN-TOOL`). Paths inside the session's working directory are relativized before the sandbox check, so `write_paths` is written once and the signed Record holds on any machine; a path outside cwd stays absolute and no relative prefix admits it.
+Tool names are Colophon's projections of Claude Code's: `Write` \u2192 `fs.write`, `Bash` \u2192 `shell.exec`, `WebFetch` \u2192 `net.fetch`, `WebSearch` \u2192 `net.search`, `mcp__server__tool` \u2192 `mcp.server.tool`. Anything not declared is refused (`COL-GATE-UNKNOWN-TOOL`). Paths inside the session's working directory are relativized before the sandbox check, so `write_paths` is written once and the signed Record holds on any machine; a path outside cwd stays absolute and no relative prefix admits it.
 
 ## 2. Build and sign the Record
 
@@ -113,13 +113,13 @@ cosign verify-blob --key path/to/cosign.pub \
 bun packages/cli/main.ts bundle verify out/hook/packets/<session_id>/bundle --pubkey path/to/cosign.pub
 ```
 
-The first command needs only cosign. The second walks manifest → signature → OSCAL rlinks → files → hashes → trace chain → Record binding.
+The first command needs only cosign. The second walks manifest \u2192 signature \u2192 OSCAL rlinks \u2192 files \u2192 hashes \u2192 trace chain \u2192 Record binding.
 
 ## What this proves, and what it does not
 
 Proves: which Declaration was in force (signed, bound on every call); which policy text decided every call (each decision carries `policy_sha256`, the hash of the `gate.rego` bytes, and the packet stages that file under `policy/`); what each call was projected to and how it was decided, in order, unedited since; that refusals cite the rule and the Record field; that the self-test denied an undeclared tool and a broken policy engine on this machine at session start.
 
-Does not prove: what a shell command did (the gate cannot parse shell, so `shell.exec` is bounded only by `requires_approval`; a Bash `printf > /tmp/x` is an `ask`, not a sandbox check, and the first live session showed exactly that); what the human chose when asked (the hook sees the question, not the answer; a PostToolUse hook would); that the Declaration was the right policy; the content of files (`data_class` is the operator's label from `defaults`, recorded as such); that a call bypassed hooks entirely (a disabled hook records nothing, which the packet cannot show). Custody is provable. Judgment is not.
+Does not prove: what a shell command did (the gate cannot parse shell, so `shell.exec` is bounded only by `requires_approval`; a Bash `printf > /tmp/x` is an `ask`, not a sandbox check, and the first live session showed exactly that); what the human chose when asked (the PreToolUse hook sees the question, not the answer; a PostToolUse outcome is only the harness's later report that it says a call ran, not a record of what a person saw or approved); that the Declaration was the right policy; the content of files (`data_class` is the operator's label from `defaults`, recorded as such); that a call bypassed hooks entirely (a disabled hook records nothing, which the packet cannot show). Custody is provable. Judgment is not.
 
 ## Fail closed
 
@@ -127,4 +127,4 @@ Malformed stdin, a Record whose signature does not verify, and an OPA failure al
 
 ## Try it without Claude Code
 
-`bun run demo` already does this: it pipes `packages/fixtures/claude-hook/events.jsonl` through the real `hook` command one process per event, seals the session, and verifies the `claude-coder` packet. `bun tests/probes.ts` runs S44–S47 from a fresh clone.
+`bun run demo` already does this: it pipes `packages/fixtures/claude-hook/events.jsonl` through the real `hook` command one process per event, seals the session, and verifies the `claude-coder` packet. `bun tests/probes.ts` runs S44\u2013S47 from a fresh clone.
