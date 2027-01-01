@@ -88,7 +88,7 @@ const USAGE = `colophon — signed session packets for AI agent tool use
   bundle sign <dir> --key <cosign.key> [--password <pw>] [--anchor] | --keyless
            (--anchor: also enter the signature in the public Rekor log; needs the network, and the entry is public and permanent)
   bundle verify <dir> (--pubkey <pub> | --certificate-identity-regexp <re> --oidc-issuer <url>) [--anchor] [--replay] [--out <dir>]
-           (--anchor: fail unless the manifest signature has a verified transparency-log entry)
+           (--anchor: fail unless the manifest signature has a verified transparency-log entry; cosign may fetch Sigstore's trust root)
            (--replay: after custody passes, run the packet's own policy over its recorded inputs; exit 0 only if every verdict agrees)
   view <dir> (--pubkey <pub> | --certificate-identity-regexp <re> --oidc-issuer <url>) --out <file.html>
   demo [--out out/demo] [--keyless]

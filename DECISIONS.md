@@ -341,6 +341,8 @@ Two ways to meet other tooling without changing the packet.
 
 **The README** went to a pitch, two commands, the table and links. Most of what was cut is in `docs/reference.md`, word for word but for one line on timestamps that `--anchor` made out of date. The sections on `init` and the Action were shortened to pointers.
 
-Stated limits. No live Rekor entry was made: it would be public and permanent, so that is the operator's call. The tests use a stand-in for the log, so they show which flags are passed and that failure is closed, not that Rekor accepts the signature. What a log entry does not show is in `THREAT_MODEL.md`.
+Checked by hand with the real cosign 3.1.3 on 2027-01-01, reading only: `bundle verify --anchor` accepts the published v0.2.0 packet, whose keyless signature has a real entry, and cosign refuses an offline key signature when asked to check the log (`0 < 1` entries).
+
+Stated limits. No live Rekor entry was made from a local key: it would be public and permanent, so that is the operator's call. The tests use a stand-in for the log, so they show which flags are passed and that failure is closed, not that Rekor accepts a local key's signature. What a log entry does not show is in `THREAT_MODEL.md`.
 
 Author field says who typed (Claude Code); the operator asked for the export, the flag, the nulls and the shorter README. The loose fits, the two extra refusals, the refusal of `--keyless --anchor` and the version recommendation are the builder's to accept.

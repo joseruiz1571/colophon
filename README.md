@@ -69,7 +69,7 @@ flowchart LR
 
 **With other tools.** `colophon export finding` writes [GRC Engineering Club findings](packages/export/finding/README.md). `colophon export poc` restates a verified packet under the [Proof-of-Control claim names](packages/export/poc/README.md), with a reason beside every claim it cannot make. The packet's own assessment is OSCAL.
 
-**With a public timestamp.** Local signing is offline. `bundle sign --anchor` also enters the signature in the public Rekor log, and `bundle verify --anchor` requires that entry. It dates the manifest's signature, not the calls.
+**With a public log entry.** Local signing is offline. `bundle sign --anchor` also enters the signature in the public Rekor log, and `bundle verify --anchor` requires that entry. The entry covers the manifest's signature. It does not date the calls.
 
 ## Status
 
