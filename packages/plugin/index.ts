@@ -307,13 +307,13 @@ function readHead(tracePath: string): TraceHead | null {
   }
 }
 
-/** True when the session has a trace or outcomes and its packet is missing or older than either head. */
+/** True when the session has a Decision trace and its packet is missing or older than the trace or the outcomes. Outcomes with no Decision trace are not a packet: sealSession refuses them. */
 export function needsSeal(pin: Pin): boolean {
   const trace = tracePathFor(pin.trace_dir, pin.session_id);
   const outcomes = outcomePathFor(pin.trace_dir, pin.session_id);
   const hasTrace = existsSync(trace);
   const hasOutcomes = existsSync(outcomes);
-  if (!hasTrace && !hasOutcomes) return false;
+  if (!hasTrace) return false;
   const head = hasTrace ? readHead(trace) : null;
   const ohead = hasOutcomes ? readOutcomeHead(outcomes) : null;
   const m = markerPath(pin);
@@ -398,9 +398,16 @@ export function catchUp(root: string, currentSession: string | undefined, env: E
       continue;
     }
     if (pin.session_id === currentSession || !needsSeal(pin)) continue;
-    const trace = tracePathFor(pin.trace_dir, pin.session_id);
-    if (now - statSync(trace).mtimeMs < CATCH_UP_IDLE_MS) continue;
+    // Idle time and the seal stay inside this handler. statSync on a missing
+    // trace used to throw here, and pluginStart calls catchUp outside its own
+    // try, so one outcome-only session failed every later SessionStart.
     try {
+      const trace = tracePathFor(pin.trace_dir, pin.session_id);
+      const outcomes = outcomePathFor(pin.trace_dir, pin.session_id);
+      if (!existsSync(trace)) continue;
+      let newest = statSync(trace).mtimeMs;
+      if (existsSync(outcomes)) newest = Math.max(newest, statSync(outcomes).mtimeMs);
+      if (now - newest < CATCH_UP_IDLE_MS) continue;
       out.sealed.push(sealPinned(root, pin, env));
     } catch (e) {
       out.failed.push({ sessionId: pin.session_id, error: (e as Error).message });

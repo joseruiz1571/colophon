@@ -12,7 +12,7 @@ import { join, resolve } from "node:path";
 import YAML from "yaml";
 import { verifyBlob } from "../packages/bundle/sign.ts";
 import { verifyBundle } from "../packages/bundle/verify.ts";
-import { tracePathFor } from "../packages/hook/index.ts";
+import { outcomePathFor, tracePathFor } from "../packages/hook/index.ts";
 import { catchUp, markerPath, pinPath, projectSlug, readPin, STARTER_PATH, type Pin } from "../packages/plugin/index.ts";
 import { readTrace, verifyTrace } from "../packages/trace/trace.ts";
 import { validateDeclaration } from "../packages/schema/validate.ts";
@@ -309,5 +309,37 @@ describe("S92 a session whose SessionEnd never sealed is sealed by the next star
     wrapper("hook", ev("plug-idle", project, "Bash", { command: "ls" }), env);
     const again = catchUp(data, "plug-next", env, Date.now() + 3_600_000);
     expect(again.sealed.map((x) => [x.sessionId, x.decisions])).toEqual([["plug-idle", 2]]);
+  });
+
+  test("S92 an outcome with no Decision trace does not crash the next SessionStart", () => {
+    ensureStamp();
+    const { data, project, env } = scratch();
+    const orphan = wrapper("outcome", { session_id: "plug-orphan", cwd: project, hook_event_name: "PostToolUse", tool_name: "Read", tool_use_id: "tu-orphan", tool_response: { ok: true } }, env);
+    expect(orphan.status).toBe(0);
+    const pin = readPin(data, "plug-orphan") as Pin;
+    expect(existsSync(tracePathFor(pin.trace_dir, "plug-orphan"))).toBe(false);
+    const outcomes = outcomePathFor(pin.trace_dir, "plug-orphan");
+    const old = new Date(Date.now() - 60 * 60 * 1000);
+    utimesSync(outcomes, old, old);
+    const r = wrapper("start", { session_id: "plug-next", cwd: project, hook_event_name: "SessionStart", source: "startup" }, env);
+    expect(r.status).toBe(0);
+    const msg = JSON.parse(r.stdout.trim()).systemMessage as string;
+    expect(msg).toContain("Colophon is recording this session");
+    expect(msg).not.toContain("Could not seal");
+    expect(existsSync(markerPath(pin))).toBe(false);
+    expect(catchUp(data, "plug-next", env, Date.now() + 3_600_000).failed).toEqual([]);
+  });
+
+  test("S92 a fresh harness-reported outcome keeps an idle trace inside the window", () => {
+    ensureStamp();
+    const { data, project, env } = scratch();
+    wrapper("hook", ev("plug-both", project, "Read", { file_path: join(project, "src", "index.ts") }), env);
+    wrapper("outcome", { session_id: "plug-both", cwd: project, hook_event_name: "PostToolUse", tool_name: "Read", tool_use_id: "toolu_Read", tool_response: { ok: true } }, env);
+    const pin = readPin(data, "plug-both") as Pin;
+    const old = new Date(Date.now() - 60 * 60 * 1000);
+    utimesSync(tracePathFor(pin.trace_dir, "plug-both"), old, old);
+    expect(catchUp(data, "plug-next", env, Date.now()).sealed).toEqual([]);
+    utimesSync(outcomePathFor(pin.trace_dir, "plug-both"), old, old);
+    expect(catchUp(data, "plug-next", env, Date.now()).sealed.map((x) => x.sessionId)).toEqual(["plug-both"]);
   });
 });
