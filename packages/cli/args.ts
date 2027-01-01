@@ -9,7 +9,7 @@
 export type Args = { positional: string[]; flags: Record<string, string | true>; rest: string[]; command: string; problems: string[] };
 
 /** `args` is how many positional arguments may follow the command words. */
-type Spec = { args: number; values?: string[]; switches?: string[]; conflicts?: [string, string, string][] };
+type Spec = { args: number; /** The command this one becomes when the switch is given. */ alias?: { given: string; command: string }; values?: string[]; switches?: string[]; conflicts?: [string, string, string][] };
 
 const IDENTITY = ["certificate-identity-regexp", "oidc-issuer"];
 const TRUST = ["pubkey", ...IDENTITY];
@@ -40,7 +40,8 @@ const COMMANDS: Record<string, Spec> = {
   "normalize agentcore-dogwood": { args: 1, values: ["out", "session", "meta"] },
   report: { args: 0, values: ["trace", "record", "out"] },
   "report validate": { args: 1 },
-  "export finding": { args: 2, values: ["trace", "from", "out", "record", "source", "session"], switches: ["validate"], conflicts: [["trace", "from", "one input"], ["from", "session", "the session comes from the directory's trace"]] },
+  "export finding validate": { args: 1, switches: ["validate"] },
+  "export finding": { args: 0, alias: { given: "validate", command: "export finding validate" }, values: ["trace", "from", "out", "record", "source", "session"], switches: ["validate"], conflicts: [["trace", "from", "one input"], ["from", "session", "the session comes from the directory's trace"]] },
   "bundle create": { args: 0, values: ["from", "out"] },
   "bundle sign": { args: 1, values: ["key", "password"], switches: ["keyless"], conflicts: KEY_OR_KEYLESS },
   "bundle verify": { args: 1, values: ["out", ...TRUST] },
@@ -80,8 +81,9 @@ export function parse(argv: string[]): Args {
     else flags[key] = value;
   }
 
-  const two = positional.slice(0, 2).join(" ");
-  const command = Object.hasOwn(COMMANDS, two) ? two : Object.hasOwn(COMMANDS, positional[0] ?? "") ? positional[0]! : "";
+  const named = [3, 2, 1].map((n) => positional.slice(0, n).join(" ")).find((c) => Object.hasOwn(COMMANDS, c)) ?? "";
+  const alias = COMMANDS[named]?.alias;
+  const command = alias && flags[alias.given] !== undefined ? alias.command : named;
   if (command && flags["help"] === undefined) {
     const spec = COMMANDS[command]!;
     for (const [key, value] of Object.entries(flags)) {
@@ -89,7 +91,7 @@ export function parse(argv: string[]): Args {
         if (value === true) problems.push(`--${key} needs a value`);
       } else if (!spec.switches?.includes(key)) problems.push(`unknown flag --${key} for ${command}${key.includes("=") ? " (write --flag value, not --flag=value)" : ""}`);
     }
-    for (const extra of positional.slice(command.split(" ").length + spec.args)) problems.push(`unexpected argument ${extra} for ${command}`);
+    for (const extra of positional.slice(named.split(" ").length + spec.args)) problems.push(`unexpected argument ${extra} for ${command}`);
     const given = (key: string) => flags[key] !== undefined;
     for (const [a, b, why] of spec.conflicts ?? []) if (given(a) && given(b)) problems.push(`--${a} and --${b} contradict each other: ${why}`);
     const identity = IDENTITY.find(given);

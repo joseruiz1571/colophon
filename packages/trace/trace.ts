@@ -173,7 +173,25 @@ export type TraceSnapshot = { trace: string; head: string | null };
 export function snapshotTrace(path: string): TraceSnapshot {
   // Checked first, so a wrong path is reported as that and not as a lock that cannot be created.
   if (!existsSync(path)) throw new Error(`no trace at ${path}`);
-  return withLock(path, () => ({ trace: readFileSync(path, "utf8"), head: existsSync(headPath(path)) ? readFileSync(headPath(path), "utf8") : null }));
+  return withLock(path, () => readPair(path));
+}
+
+const readPair = (path: string): TraceSnapshot => ({ trace: readFileSync(path, "utf8"), head: existsSync(headPath(path)) ? readFileSync(headPath(path), "utf8") : null });
+
+/**
+ * The same pair for a reader that signs nothing (`report`): no lock, so the
+ * trace may sit in a folder it cannot write. An append can land between the two
+ * reads, so a pair whose head does not count its trace is read again; one that
+ * never agrees is returned as it is, for verification to report.
+ */
+export function peekTrace(path: string): TraceSnapshot {
+  if (!existsSync(path)) throw new Error(`no trace at ${path}`);
+  let pair = readPair(path);
+  for (let i = 0; i < 20 && pair.head !== null && !verifySnapshot(pair).ok; i++) {
+    sleepSync(5);
+    pair = readPair(path);
+  }
+  return pair;
 }
 
 export type TraceVerification =

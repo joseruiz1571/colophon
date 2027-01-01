@@ -144,7 +144,7 @@ const P: Probe[] = [
     return { id, cmd: `bun test tests/plugin.test.ts -t ${id} 2>&1 | tail -5`, pass: (r) => r.code === 0 && /\b0 fail/.test(r.out) && Number(/(\d+) pass/.exec(r.out)?.[1]) >= min, show: (r) => lines(r.out).filter((l) => /pass|fail/.test(l)).join(" ") };
   }),
   // F19 · Custody hardening. Each is a named group in tests/custody-hardening.test.ts.
-  ...([["S93", 1], ["S94", 2], ["S95", 3], ["S96", 3], ["S97", 3], ["S98", 3], ["S99", 2]] as const).map(([id, min]): Probe => ({ id, cmd: `bun test tests/custody-hardening.test.ts -t ${id} 2>&1 | tail -5`, pass: (r) => r.code === 0 && /\b0 fail/.test(r.out) && Number(/(\d+) pass/.exec(r.out)?.[1]) >= min, show: (r) => lines(r.out).filter((l) => /pass|fail/.test(l)).join(" ") })),
+  ...([["S93", 1], ["S94", 2], ["S95", 4], ["S96", 3], ["S97", 3], ["S98", 3], ["S99", 2]] as const).map(([id, min]): Probe => ({ id, cmd: `bun test tests/custody-hardening.test.ts -t ${id} 2>&1 | tail -5`, pass: (r) => r.code === 0 && /\b0 fail/.test(r.out) && Number(/(\d+) pass/.exec(r.out)?.[1]) >= min, show: (r) => lines(r.out).filter((l) => /pass|fail/.test(l)).join(" ") })),
   { id: "A1", cmd: `grep -rnE 'signed\\.ok|fallback|stopgap' packages --include=*.ts | wc -l`, pass: (r) => num(r.out) === 0 },
   { id: "A2", cmd: `jq -r '(.dependencies + .devDependencies)|keys[]' package.json | grep -ciE 'openai|anthropic|aws-sdk|google-ai|bedrock' || true`, pass: (r) => num(r.out) === 0 },
   { id: "A3", cmd: `gitleaks detect --no-git --config .gitleaks.toml --exit-code 1 -v 2>&1 | tail -2`, pass: (r) => r.code === 0 && /no leaks found/.test(r.out) },

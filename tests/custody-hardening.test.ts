@@ -5,7 +5,7 @@
  */
 import { describe, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { normalizeAgentcoreDogwood } from "../packages/adapters/agentcore-dogwood/index.ts";
@@ -130,6 +130,21 @@ describe("S95 a packet is built from one snapshot of the trace", () => {
     expect(() => assertSnapshotBundled(out, "s.jsonl", after, a.traceEvidenceId)).toThrow(/evidence does not hold/);
   }, 30_000);
 
+  test("S95 report signs nothing, so it reads a trace in a folder it cannot write, and takes no lock", () => {
+    const { path } = traceOf("read-only", [draft(0), draft(1)]);
+    const folder = join(dir, "read-only");
+    chmodSync(folder, 0o555);
+    try {
+      const r = spawnSync(process.execPath, [CLI, "report", "--trace", path, "--record", recordPath, "--out", join(dir, "read-only-out")], { encoding: "utf8" });
+      expect(r.stderr).toBe("");
+      expect(r.status).toBe(0);
+      expect(r.stdout).toMatch(/^COL-04 satisfied/m);
+      expect(readdirSync(folder).sort()).toEqual(["s.jsonl", "s.jsonl.head.json"]);
+    } finally {
+      chmodSync(folder, 0o755);
+    }
+  }, 30_000);
+
   test("S95 sealSession's own counts come from the same snapshot", () => {
     const { writer } = traceOf("seal-race", [draft(0), draft(1)]);
     let appended = 0;
@@ -239,6 +254,9 @@ describe("S98 the CLI refuses a command line it would otherwise half-read", () =
       [["view", b, ...K, ...identity, "--out", join(dir, "x.html")], /contradict/],
       [["bundle", "sign", b, "--keyless", "--key", keys.key], /--keyless and --key contradict/],
       [["record", "verify", recordPath, "--hash-only", ...K], /--pubkey and --hash-only contradict/],
+      [["export", "finding", "stray", "--trace", "t.jsonl", "--out", join(dir, "stray")], /unexpected argument stray for export finding/],
+      [["export", "finding", "validate", "--trace", "t.jsonl", "--out", join(dir, "stray")], /unknown flag --trace for export finding validate/],
+      [["export", "finding", "validate", "a.json", "b.json"], /unexpected argument b.json/],
       [["normalize", "claude-hook", "x.jsonl", "--out", dir, "--meta", "m.json"], /unknown flag --meta for normalize claude-hook/],
     ];
     for (const [args, want] of cases) {
@@ -248,6 +266,8 @@ describe("S98 the CLI refuses a command line it would otherwise half-read", () =
       expect(r.stdout).not.toMatch(/^verified:/m);
     }
     expect(existsSync(join(dir, "x.html"))).toBe(false);
+    expect(existsSync(join(dir, "stray"))).toBe(false);
+    for (const args of [["validate", "no.json"], ["--validate", "no.json"]]) expect(run(["export", "finding", ...args]).stderr).toMatch(/ENOENT.*no\.json/);
     expect(run(["bundle", "verify", b, ...K]).status).toBe(0);
   }, 60_000);
 

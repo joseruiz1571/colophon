@@ -21,7 +21,7 @@ import { draftDeclaration, readSources, renderDraft, summarize } from "../init/i
 import { oscalVersionOf, validateOscal } from "../report/oscal.ts";
 import { buildRecord, loadDeclaration, loadRecord, verifyRecordHashes } from "../schema/record.ts";
 import { formatErrors, validateDeclaration } from "../schema/validate.ts";
-import { TraceWriter, readTrace, verifyTrace } from "../trace/trace.ts";
+import { peekTrace, TraceWriter, readTrace, verifyTrace } from "../trace/trace.ts";
 import { buildViewModel, outInsideBundle, renderView } from "../view/index.ts";
 import YAML from "yaml";
 import { renderSummary } from "../view/summary.ts";
@@ -394,7 +394,7 @@ async function main(argv: string[]): Promise<number> {
     rmSync(dir, { recursive: true, force: true });
     const sig = recordSignaturePath(recordPath);
     if (!existsSync(sig)) fail(`${sig}: record signature missing; a report needs a signed Record`);
-    const r = assessToDir({ source: "colophon-gate", sessionId: basename(tracePath, ".jsonl"), task: `Assessment of trace ${tracePath} against Record ${record.declaration.name}`, tracePath, record: { path: recordPath, sigPath: sig, record }, out: dir, verifyCommand: "(assess-only output; no bundle, no signature)" });
+    const r = assessToDir({ source: "colophon-gate", sessionId: basename(tracePath, ".jsonl"), task: `Assessment of trace ${tracePath} against Record ${record.declaration.name}`, tracePath, snapshot: peekTrace(tracePath), record: { path: recordPath, sigPath: sig, record }, out: dir, verifyCommand: "(assess-only output; no bundle, no signature)" });
     for (const c of r.results) out(`${c.control.id} ${c.state}: ${c.rationale}`);
     out(`report: ${join(dir, "report", "assessment-results.json")}`);
     return 0;
