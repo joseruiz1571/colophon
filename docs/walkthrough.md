@@ -104,6 +104,6 @@ The tampered copy from step 3 fails here as well: `NOT VERIFIED: … (2 failures
 
 ## What that proves, and what it does not
 
-The signer produced these bytes. Nothing in the bundle changed after signing. The decisions happened in this order. This refusal cites the rule and the Record field that bound it. The evidence it cites exists at the stated hash. The checks ran deterministically.
+The signer produced these bytes. Nothing in the bundle changed after signing. The decisions are recorded in this order. This refusal cites the rule and the Record field that bound it. The evidence it cites exists at the stated hash. The checks ran deterministically.
 
-It does not prove the signer should be trusted, that every action went through the gate, that `*@acme.example` was the right bound, or anything about the agent's judgment. Custody is provable. Judgment is not.
+It does not prove the signer should be trusted, that every action went through the gate, that the calls happened in this order, that `*@acme.example` was the right bound, or anything about the agent's judgment. Custody is provable. Judgment is not.

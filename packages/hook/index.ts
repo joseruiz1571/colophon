@@ -250,8 +250,8 @@ export function sealSession(o: SealOptions): PacketOutput {
   for (const d of decisions) counts[d.effect]++;
   const task = [
     `Claude Code session ${o.sessionId}: ${decisions.length} PreToolUse decisions by the Colophon hook (the PEP) against Record ${record.declaration.name}`,
-    `(${counts.allow} allowed, ${counts.deny} refused, ${counts.escalate} handed to the human as ask).`,
-    "Verdicts came from gate.rego through OPA on every call; the hook rewrote no tool input. An ask records that the human was asked, not what the human chose.",
+    `(${counts.allow} allowed, ${counts.deny} refused, ${counts.escalate} escalated as ask).`,
+    "Verdicts came from gate.rego through OPA on every call; the hook rewrote no tool input. An ask records that the hook escalated the call, not that the human saw the question or what the human chose.",
   ].join(" ");
   const selftest = selftestPathFor(o.traceDir, o.sessionId);
   return buildPacket({

@@ -123,7 +123,7 @@ A coding agent running on a pull request can leave a packet on that pull request
 |---|---|
 | The signer produced these bytes (Cosign signature over the manifest). | That the signer is trustworthy or authorized. |
 | No file in the bundle was altered, added, or removed after signing (manifest hashes). | That the files are complete relative to what happened outside the PEP. |
-| The decisions occurred in this order and were not edited after the fact (hash chain). | That every action the agent took passed through this PEP. |
+| The decisions are recorded in this order and were not edited after signing (hash chain). | That every action the agent took passed through this PEP. That the calls happened in this order. |
 | Each refusal cites a rule and the Record field that bound it. | That the policy is the right policy. |
 | Every cited evidence item exists in the store with the stated hash. | That the evidence is sufficient or the checks are the right checks. |
 | The catalog checks ran deterministically over this evidence. | Correctness of any human or model judgment about the agent. |

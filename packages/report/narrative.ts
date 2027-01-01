@@ -42,7 +42,7 @@ export function buildNarrative(n: NarrativeInput): string {
   lines.push(`Source (policy enforcement point): \`${n.source}\`. ${n.record ? `Bound Record: \`${n.record.declaration.name}\` (sha256 \`${n.record.canonical_sha256}\`), owner ${n.record.declaration.owner}, risk tier ${n.record.declaration.risk_tier}, autonomy ${n.record.declaration.autonomy_level}.` : "No Record is bound: decisions come from a foreign PEP and are assessed as-is."}`);
   lines.push("");
   if (n.source === "colophon-hook") {
-    lines.push("Colophon was the policy enforcement point here, running as a Claude Code PreToolUse hook: every tool call was decided by `gate.rego` through OPA before Claude Code ran it, and the hook rewrote no tool input. Tool names are the declared projections of Claude Code's (`Write` → `fs.write`, paths relative to the session's working directory); each decision carries the Claude tool name and a hash of the full input as context. An `ask` records that the human was asked, not what the human chose.");
+    lines.push("Colophon was the policy enforcement point here, running as a Claude Code PreToolUse hook: every tool call was decided by `gate.rego` through OPA before Claude Code ran it, and the hook rewrote no tool input. Tool names are the declared projections of Claude Code's (`Write` → `fs.write`, paths relative to the session's working directory); each decision carries the Claude tool name and a hash of the full input as context. An `ask` records that the hook escalated the call, not that the human saw the question or what the human chose.");
     lines.push("");
   }
   const gatePolicy = (n.policies ?? []).find((p) => p.role === "gate");
@@ -136,7 +136,7 @@ export function buildNarrative(n: NarrativeInput): string {
   lines.push("|---|---|");
   lines.push("| The signer produced these bytes (Cosign signature over the manifest). | That the signer is trustworthy or authorized. |");
   lines.push("| No file in the bundle was altered, added, or removed after signing (manifest hashes). | That the files are complete relative to what happened outside the PEP. |");
-  lines.push(`| The decisions occurred in this order and were not edited after the fact (hash chain${n.traceOk ? ", intact" : ", BROKEN"}). | That every action the agent took passed through this PEP. |`);
+  lines.push(`| The decisions are recorded in this order and were not edited after signing (hash chain${n.traceOk ? ", intact" : ", BROKEN"}). | That every action the agent took passed through this PEP. That the calls happened in this order. |`);
   lines.push("| Each refusal cites a rule and the Record field that bound it. | That the policy is the right policy. |");
   // The proves row follows COL-11's own result when it is present (pass 2), and the
   // decisions themselves before it exists (pass 1): the row never outruns the control.
