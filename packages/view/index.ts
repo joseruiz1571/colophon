@@ -20,7 +20,8 @@ import { basename, dirname, join, resolve, sep } from "node:path";
 import { hashFile, MANIFEST, type Manifest } from "../bundle/manifest.ts";
 import { verifyBundle, type VerifyBundleOptions } from "../bundle/verify.ts";
 import { bindingReasons, type Decision } from "../normalize/decision.ts";
-import { primaryArg } from "../report/narrative.ts";
+import { ESCALATION_OUTCOME, HARNESS_REPORTED, primaryArg } from "../report/narrative.ts";
+import type { Outcome } from "../normalize/outcome.ts";
 import { sha256Hex } from "../schema/canonical.ts";
 import type { ColophonRecord } from "../schema/record.ts";
 
@@ -37,6 +38,7 @@ export type ViewPacket = {
   records: ViewRecord[];
   policies: { path: string; sha256: string }[];
   traces: { file: string; decisions: Decision[] }[];
+  outcomes: { file: string; records: Outcome[] }[];
   controls: ViewControl[];
   limits: { rows: [string, string][]; closing: string };
 };
@@ -110,6 +112,7 @@ export function readPacket(dir: string, manifestSha256: string): ViewPacket {
     return { file: f, name: d.name, owner: d.owner, riskTier: d.risk_tier, autonomy: d.autonomy_level, reviewDue: d.review_due, tools: d.tools.map((t) => t.name), sha256: r.canonical_sha256 };
   });
   const traces: ViewPacket["traces"] = under("trace/", ".jsonl").map((f) => ({ file: f, decisions: read(f).split("\n").filter((l) => l.trim().length > 0).map((l) => JSON.parse(l) as Decision) }));
+  const outcomes: ViewPacket["outcomes"] = under("outcomes/", ".jsonl").map((f) => ({ file: f, records: read(f).split("\n").filter((l) => l.trim().length > 0).map((l) => JSON.parse(l) as Outcome) }));
   return {
     source: session.source ?? "",
     sessionId: session.session_id ?? "",
@@ -119,6 +122,7 @@ export function readPacket(dir: string, manifestSha256: string): ViewPacket {
     records,
     policies: under("policy/").map((f) => ({ path: f, sha256: listed.get(f)! })),
     traces,
+    outcomes,
     controls: controlsFromAr(read("report/assessment-results.json")),
     limits: limitsFromNarrative(listed.has("report/narrative.md") ? read("report/narrative.md") : ""),
   };
@@ -196,9 +200,24 @@ function decisionRows(decisions: Decision[]): string {
   return decisions
     .map((d) => {
       const r0 = bindingReasons(d)[0] ?? d.reasons[0];
-      return `<tr><td>${esc(d.call_index ?? "")}</td><td><code>${esc(d.tool)}</code> ${esc(primaryArg(d))}</td><td><span class="effect" data-effect="${esc(d.effect)}">${esc(d.effect)}</span></td><td>${d.rule_ids.map((r) => `<code>${esc(r)}</code>`).join(" ")}</td><td>${r0 ? `<code>${esc(r0.field)}</code> ${esc(JSON.stringify(r0.value ?? ""))}` : ""}</td><td class="ts">${esc(d.ts)}</td></tr>`;
+      const actors = ["agent_id", "parent_agent_id", "principal", "grant_ref", "tool_use_id"].filter((k) => (d as Record<string, unknown>)[k]).map((k) => `${k}=${String((d as Record<string, unknown>)[k])}`).join(" ");
+      return `<tr><td>${esc(d.call_index ?? "")}</td><td><code>${esc(d.tool)}</code> ${esc(primaryArg(d))}${actors ? ` <span class="note">${esc(actors)}</span>` : ""}</td><td><span class="effect" data-effect="${esc(d.effect)}">${esc(d.effect)}</span></td><td>${d.rule_ids.map((r) => `<code>${esc(r)}</code>`).join(" ")}</td><td>${r0 ? `<code>${esc(r0.field)}</code> ${esc(JSON.stringify(r0.value ?? ""))}` : ""}</td><td class="ts">${esc(d.ts)}</td></tr>`;
     })
     .join("");
+}
+
+function outcomeSection(m: ViewModel, p: ViewPacket): string {
+  const records = p.outcomes.flatMap((o) => o.records);
+  const lines = m.lines.filter((l) => l.startsWith("outcome"));
+  if (records.length === 0 && lines.length === 0) return "";
+  const anomalies = records.filter((o) => o.correlation_status === "bypass_after_deny" || o.correlation_status === "orphaned_unmediated");
+  const escalate = records.some((o) => o.correlation_status === "matched_escalate");
+  const rows = records
+    .map((o, i) => `<tr><td>${i + 1}</td><td><code>${esc(o.tool)}</code></td><td>${esc(o.event)}</td><td>${esc(o.status)}</td><td>${esc(o.correlation_status)}</td><td class="hash">${esc(o.decision_sha256 ? short(o.decision_sha256) : "")}</td></tr>`)
+    .join("");
+  const anomalyList = anomalies.length ? `<ul class="fail">${anomalies.map((o) => `<li>${esc(o.correlation_status)} on ${o.tool}${o.tool_use_id ? ` (${o.tool_use_id})` : ""}</li>`).join("")}</ul>` : "";
+  const verifier = lines.map((l) => `<p class="vline">${esc(l)}</p>`).join("");
+  return `<section><h2>Harness-reported outcomes</h2><p>${esc(HARNESS_REPORTED)}</p>${escalate ? `<p>${esc(ESCALATION_OUTCOME)}</p>` : ""}${anomalyList}${verifier}${records.length ? `<div class="scroll"><table><thead><tr><th>#</th><th>Tool</th><th>Event</th><th>Status</th><th>Correlation</th><th>Decision</th></tr></thead><tbody>${rows}</tbody></table></div>` : ""}<p class="note">Read from <code>outcomes/</code> when the packet has that directory. Not a second verdict and not an independent witness.</p></section>`;
 }
 
 function packetSections(m: ViewModel, p: ViewPacket): string {
@@ -213,6 +232,8 @@ function packetSections(m: ViewModel, p: ViewPacket): string {
     out.push(`<section><h2>The rule, in detail</h2><ul class="files">${p.policies.map((f) => `<li><code>${esc(f.path)}</code> <span class="hash">sha256 ${esc(f.sha256)}</span></li>`).join("")}</ul></section>`);
   }
   out.push(`<section><h2>The decisions</h2><p>${all.length} tool calls: ${tally(all.map((d) => d.effect))}.</p>${p.traces.map((t) => `<p class="note"><code>${esc(t.file)}</code></p><div class="scroll"><table><thead><tr><th>#</th><th>Tool call</th><th>Effect</th><th>Rule</th><th>Bound by</th><th>Time</th></tr></thead><tbody>${decisionRows(t.decisions)}</tbody></table></div>`).join("")}</section>`);
+  const reported = outcomeSection(m, p);
+  if (reported) out.push(reported);
   out.push(`<section><h2>Control findings</h2><p>${p.controls.length} controls: ${tally(p.controls.map((c) => c.state))}.</p><p class="note">States and rationales are read from the signed <code>report/assessment-results.json</code>. They were computed when the packet was built, not by this page.</p><div class="scroll"><table><thead><tr><th>Control</th><th>State</th><th>Why</th><th>What would falsify it</th></tr></thead><tbody>${p.controls.map((c) => `<tr><td><code>${esc(c.id)}</code><br>${esc(c.title)}</td><td><span class="state" data-state="${esc(c.state)}">${esc(c.state)}</span></td><td>${esc(c.rationale)}</td><td>${esc(c.falsifier)}</td></tr>`).join("")}</tbody></table></div></section>`);
   out.push(`<section><h2>What this packet proves, and what it does not</h2>${p.limits.rows.length ? `<div class="scroll"><table class="limits"><thead><tr><th>Proves</th><th>Does not prove</th></tr></thead><tbody>${p.limits.rows.map(([a, b]) => `<tr><td>${inline(a)}</td><td>${inline(b)}</td></tr>`).join("")}</tbody></table></div>` : `<p class="none">The narrative in this packet has no proves / does-not-prove table.</p>`}${p.limits.closing ? `<p>${inline(p.limits.closing)}</p>` : ""}<p class="note">Copied from the signed <code>report/narrative.md</code>.</p></section>`);
   return out.join("\n");
