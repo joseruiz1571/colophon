@@ -55,7 +55,7 @@ export type HookOutput = {
 };
 
 /**
- * Claude Code tool name \u2192 declared tool name. A naming contract like
+ * Claude Code tool name → declared tool name. A naming contract like
  * pep.tool_name_prefix (D29): it maps names, it never decides. Unknown names
  * are lower-cased into the Declaration's grammar and left to the gate, which
  * refuses anything not declared.
@@ -136,7 +136,7 @@ export function mapCall(e: HookEvent, defaults: Declaration["defaults"]): Mapped
 
 const PERMISSION: Record<Effect, PermissionDecision> = { allow: "allow", deny: "deny", escalate: "ask" };
 
-/** `[RULE-ID] field: value; \u2026` so the existing claude-hook adapter can replay a hook log and recover the same rule id. */
+/** `[RULE-ID] field: value; …` so the existing claude-hook adapter can replay a hook log and recover the same rule id. */
 export function reasonText(v: Verdict): string {
   const [first, ...rest] = v.rule_ids;
   const bounds = bindingReasons(v).map((r) => `${r.field}: ${JSON.stringify(r.value)}`).join("; ");
@@ -190,7 +190,7 @@ export type HookRunOptions = { recordPath: string; pubkeyPath?: string; keyless?
 
 export type HookRunResult = { output: HookOutput; verdict: Verdict; sessionId: string | null; tracePath: string | null; tool: string };
 
-/** One PreToolUse event \u2192 one decision. Never throws; every failure is a deny. */
+/** One PreToolUse event → one decision. Never throws; every failure is a deny. */
 export function runHook(raw: string, o: HookRunOptions): HookRunResult {
   const now = o.now ?? (() => new Date());
   let event: HookEvent | null = null;
@@ -281,7 +281,7 @@ function reportedBody(body: Record<string, unknown>): unknown {
 }
 
 /**
- * One PostToolUse or PostToolUseFailure event \u2192 one harness-reported outcome.
+ * One PostToolUse or PostToolUseFailure event → one harness-reported outcome.
  * Never a Decision, and never a deny: the tool already ran. A missing session,
  * a missing trace directory, or a chain that will not verify records nothing
  * and says so. session_id is stored as session_id only.
@@ -319,7 +319,7 @@ export function recordOutcome(raw: string, o: { traceDir: string; now?: () => Da
   }
 }
 
-/** Session end: the hook's trace \u2192 assessed, signed, verified packet. Throws on any failure; prints nothing. */
+/** Session end: the hook's trace → assessed, signed, verified packet. Throws on any failure; prints nothing. */
 export function sealSession(o: SealOptions): PacketOutput {
   const tracePath = tracePathFor(o.traceDir, o.sessionId);
   if (!existsSync(tracePath)) throw new Error(`no trace for session ${o.sessionId} under ${o.traceDir} (${basename(tracePath)} missing)`);
