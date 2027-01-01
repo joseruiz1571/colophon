@@ -15,46 +15,76 @@ import { basename, dirname, isAbsolute, join, relative, resolve } from "node:pat
 
 const MAX_LINK_HOPS = 40;
 
+function linkTarget(p: string): string | undefined {
+  try {
+    return lstatSync(p).isSymbolicLink() ? readlinkSync(p) : undefined;
+  } catch {
+    return undefined; // does not exist, or cannot be looked at
+  }
+}
+
 /**
- * Resolve every symlink in the longest prefix of `abs` that exists and keep the
- * not-yet-existing tail as written. A dangling link is followed too, because a
- * write through it creates its target.
+ * Where a write to `p` would land, walked one component at a time as the
+ * filesystem does: a link is followed even when its target does not exist yet,
+ * and `..` goes up from where the link led, not from where it was written. The
+ * part that exists takes the spelling `real` gives it. Undefined when the links
+ * never end, which no write gets through.
  */
-export function realpathLoose(abs: string, hops = 0): string {
-  let head = abs;
+export function landingPath(p: string, real: (p: string) => string = realpathSync): string | undefined {
+  const todo = (isAbsolute(p) ? p : `${process.cwd()}/${p}`).split("/");
+  let at = "/";
+  let hops = 0;
+  while (todo.length > 0) {
+    const part = todo.shift()!;
+    if (part === "" || part === ".") continue;
+    if (part === "..") {
+      at = dirname(at);
+      continue;
+    }
+    const next = join(at, part);
+    const to = linkTarget(next);
+    if (to === undefined) {
+      at = next;
+      continue;
+    }
+    if (++hops > MAX_LINK_HOPS) return undefined;
+    if (isAbsolute(to)) at = "/";
+    todo.unshift(...to.split("/"));
+  }
   const tail: string[] = [];
-  for (;;) {
+  for (let head = at; ; head = dirname(head)) {
     try {
-      const real = realpathSync(head);
-      return tail.length > 0 ? join(real, ...[...tail].reverse()) : real;
+      return join(real(head), ...tail);
     } catch {
-      let isLink = false;
-      try {
-        isLink = lstatSync(head).isSymbolicLink();
-      } catch {
-        // does not exist at all: climb
-      }
-      if (isLink && hops < MAX_LINK_HOPS) {
-        const target = resolve(dirname(head), readlinkSync(head));
-        return realpathLoose(tail.length > 0 ? join(target, ...[...tail].reverse()) : target, hops + 1);
-      }
-      const parent = dirname(head);
-      if (parent === head) return abs;
-      tail.push(basename(head));
-      head = parent;
+      if (head === dirname(head)) return at;
+      tail.unshift(basename(head));
     }
   }
+}
+
+/** `landingPath`, or the path as given when its links never end. */
+export function realpathLoose(abs: string): string {
+  return landingPath(abs) ?? abs;
 }
 
 /**
  * The path as the policy should see it: cwd-relative when the real location is
  * inside the real cwd, absolute otherwise (which no relative sandbox prefix
  * admits). `cwd` defaults to the process's.
+ *
+ * `..` after a link has two readings. The filesystem goes up from where the
+ * link led; a tool that tidies the text first goes up from where it was
+ * written. The gate cannot know which one a tool uses, so when they land in
+ * different places the path is handed over as written, and the policy admits no
+ * path that still holds `..` (S110). A link loop is handed over as absolute.
  */
 export function canonicalPath(cwd: string | undefined, p: string): string {
   const base = resolve(cwd ?? process.cwd());
   const lexical = resolve(base, p);
-  const real = realpathLoose(lexical);
+  const real = landingPath(lexical);
+  const walked = landingPath(isAbsolute(p) ? p : `${base}/${p}`);
+  if (real !== walked) return p;
+  if (real === undefined) return lexical;
   const rel = relative(realpathLoose(base), real);
   if (rel === "") return ".";
   if (!rel.startsWith("..") && !isAbsolute(rel)) return rel;

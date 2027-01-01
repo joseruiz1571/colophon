@@ -4,6 +4,8 @@ Each entry names the SPEC sections, claims and decisions behind it. STATUS.md sa
 
 ## Unreleased
 
+Security: the sandbox check could be passed by a write path that goes through a link leading outside and then `..` (`out/link/../x`). Such a path is now denied in the gate and the hook (S110, D61).
+
 Verdict replay (SPEC F20, S100 to S109, D60).
 
 - `bundle verify --replay` runs the packet's own policy over its recorded inputs, after custody passes, and exits 0 only if every verdict agrees (COL-12). Without the flag nothing changes and OPA is not launched.
