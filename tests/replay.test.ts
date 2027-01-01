@@ -473,6 +473,20 @@ describe("S109 the result is reported outside the bundle", () => {
     expect(outInsideBundle(b, join(dir, "ok.html"))).toBe(false);
   });
 
+  test("S109 `..` after a link is followed the way a write follows it, in the path given and in a link's target", () => {
+    const b = join(dir, "dotdot");
+    cpSync(good, b, { recursive: true });
+    const files = readdirSync(b, { recursive: true }).length;
+    symlinkSync(join(b, "trace"), join(dir, "into"));
+    symlinkSync("into/../new.html", join(dir, "sneaky.html"));
+    for (const out of [join(dir, "sneaky.html"), `${dir}/into/../new.html`]) {
+      const r = spawnSync("bun", [CLI, "view", b, "--pubkey", keys.pub, "--out", out], { encoding: "utf8" });
+      expect({ out, code: r.status, refused: r.stderr.includes("refusing to write inside the bundle") }).toEqual({ out, code: 1, refused: true });
+    }
+    expect(verify(b, ["--out", `${dir}/into/../vr`]).code).toBe(1);
+    expect(readdirSync(b, { recursive: true }).length).toBe(files);
+  });
+
   test("S109 the catalog says what agreement does not establish", () => {
     const c = loadCatalog().controls.find((x) => x.id === "COL-12")!;
     expect([c.phase, c.check]).toEqual(["verify", "verdicts-replay"]);

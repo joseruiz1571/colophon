@@ -5,7 +5,7 @@
  * from listing, because it is produced after the manifest and covers it.
  */
 import { cpSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, readlinkSync, realpathSync, statSync, writeFileSync } from "node:fs";
-import { basename, dirname, join, relative, resolve, sep } from "node:path";
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { canonicalSha256, sha256Hex } from "../schema/canonical.ts";
 
 export const MANIFEST = "manifest.json";
@@ -94,26 +94,45 @@ export function checkManifest(root: string): ManifestCheck {
 const MAX_LINK_HOPS = 40;
 
 /**
- * The real location a path will have: the nearest ancestor that exists, resolved
- * through symlinks and the filesystem's own spelling, plus the part not yet
- * created. A link whose target does not exist yet is followed too, because a
- * write through it creates the target.
+ * Where a write to `p` would land, walked one component at a time as the
+ * filesystem does: a link is followed even when its target does not exist yet,
+ * and `..` goes up from where the link led, not from where it was written.
  */
-function realTarget(p: string, hops = 0): string {
-  let head = resolve(p);
-  const tail: string[] = [];
-  while (!existsSync(head) && dirname(head) !== head) {
-    if (lstatSync(head, { throwIfNoEntry: false })?.isSymbolicLink()) {
-      if (hops >= MAX_LINK_HOPS) throw new BundleError(`${p}: too many symbolic links`, p);
-      return realTarget(join(resolve(realpathSync.native(dirname(head)), readlinkSync(head)), ...tail), hops + 1);
+function writeTarget(p: string): string {
+  const todo = (isAbsolute(p) ? p : `${process.cwd()}/${p}`).split("/");
+  let at = "/";
+  let hops = 0;
+  while (todo.length > 0) {
+    const part = todo.shift()!;
+    if (part === "" || part === ".") continue;
+    if (part === "..") {
+      at = dirname(at);
+      continue;
     }
-    tail.unshift(basename(head));
-    head = dirname(head);
+    const next = join(at, part);
+    if (lstatSync(next, { throwIfNoEntry: false })?.isSymbolicLink()) {
+      if (++hops > MAX_LINK_HOPS) throw new BundleError(`${p}: too many symbolic links`, p);
+      const to = readlinkSync(next);
+      if (isAbsolute(to)) at = "/";
+      todo.unshift(...to.split("/"));
+    } else at = next;
   }
-  return join(realpathSync.native(head), ...tail);
+  // Nothing in `at` is a link now; this only takes the filesystem's own spelling of the part that exists.
+  const tail: string[] = [];
+  while (!existsSync(at)) {
+    tail.unshift(basename(at));
+    at = dirname(at);
+  }
+  return join(realpathSync.native(at), ...tail);
 }
 
-/** True when `out` would land inside the bundle, which would add an unlisted file and break the manifest. Compared by real location, so a symlink or a differently-cased spelling of the bundle does not get past it. */
+/**
+ * True when `out` would land inside the bundle, which would add an unlisted
+ * file and break the manifest. Compared by real location, so a symlink or a
+ * differently-cased spelling of the bundle does not get past it. Both readings
+ * of `..` are checked, because some callers normalize the text of a path first.
+ */
 export function outInsideBundle(dir: string, out: string): boolean {
-  return (realTarget(out) + sep).startsWith(realTarget(dir) + sep);
+  const root = writeTarget(dir) + sep;
+  return [out, resolve(out)].some((p) => (writeTarget(p) + sep).startsWith(root));
 }
