@@ -1,0 +1,26 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://colophon.dev/schema/outcome.schema.json",
+  "title": "Colophon harness-reported outcome",
+  "description": "The harness's own report of what it says happened after a tool call. Not an independent witness and not a Decision. this_sha256 is SHA-256 over the RFC 8785 form of the object with this_sha256 removed.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["record_kind", "event", "tool", "status", "output_sha256", "correlation_status", "ts", "prev_sha256", "this_sha256"],
+  "properties": {
+    "record_kind": { "const": "outcome" },
+    "event": { "type": "string", "enum": ["post_tool_use", "post_tool_use_failure"] },
+    "tool": { "type": "string", "minLength": 1 },
+    "tool_use_id": { "type": "string", "minLength": 1, "description": "The harness's tool-use id when supplied. Omitted when absent, which cannot match a Decision." },
+    "decision_sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$", "description": "this_sha256 of the PreToolUse Decision this report was correlated to. Omitted when correlation_status is orphaned_unmediated." },
+    "status": { "type": "string", "enum": ["reported_ok", "reported_error", "unknown"], "description": "What the harness reported. Not a measurement Colophon took." },
+    "output_sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$", "description": "SHA-256 of the canonicalized, redacted tool output. The raw output is not stored." },
+    "agent_id": { "type": "string", "minLength": 1, "description": "Copied from hook input when supplied. Never filled from session_id. Redacted when credential-shaped." },
+    "parent_agent_id": { "type": "string", "minLength": 1 },
+    "principal": { "type": "string", "minLength": 1 },
+    "grant_ref": { "type": "string", "minLength": 1 },
+    "session_id": { "type": "string" },
+    "ts": { "type": "string", "format": "date-time" },
+    "prev_sha256": { "type": ["string", "null"], "pattern": "^[0-9a-f]{64}$" },
+    "this_sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" }
+  }
+}
