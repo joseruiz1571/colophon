@@ -8,7 +8,7 @@ import { spawnSync } from "node:child_process";
 import { chmodSync, cpSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { createBundle } from "../packages/bundle/manifest.ts";
+import { createBundle, outInsideBundle } from "../packages/bundle/manifest.ts";
 import { replayVerdicts, type ReplayInput, type StagedPolicyFile } from "../packages/bundle/replay.ts";
 import { generateKeyPair, offlineSigningConfig, signBlobWithKey } from "../packages/bundle/sign.ts";
 import { verifyBundle } from "../packages/bundle/verify.ts";
@@ -447,6 +447,30 @@ describe("S109 the result is reported outside the bundle", () => {
       expect(r.err).toContain("refusing to write the report inside the bundle");
     }
     expect(readdirSync(good, { recursive: true }).length).toBe(files);
+  });
+
+  test("S109 a link to a path not yet created inside the bundle is refused too, for verify, view and through a second link", () => {
+    const b = join(dir, "dangling");
+    cpSync(good, b, { recursive: true });
+    const files = readdirSync(b, { recursive: true }).length;
+    const page = join(dir, "page.html");
+    const hop = join(dir, "hop.html");
+    const folder = join(dir, "vr-link");
+    const loop = join(dir, "loop");
+    symlinkSync(join(b, "new.html"), page);
+    symlinkSync("page.html", hop);
+    symlinkSync(join(b, "vr"), folder);
+    symlinkSync(loop, loop);
+    for (const out of [page, hop]) {
+      const r = spawnSync("bun", [CLI, "view", b, "--pubkey", keys.pub, "--out", out], { encoding: "utf8" });
+      expect({ out, code: r.status, refused: r.stderr.includes("refusing to write inside the bundle") }).toEqual({ out, code: 1, refused: true });
+    }
+    for (const out of [folder, join(folder, "deeper")]) expect(verify(b, ["--out", out]).err).toContain("refusing to write the report inside the bundle");
+    expect(verify(b, ["--out", loop]).code).toBe(1);
+    expect(readdirSync(b, { recursive: true }).length).toBe(files);
+    // A dangling link that leads elsewhere is still a fine place to write.
+    symlinkSync(join(dir, "elsewhere.html"), join(dir, "ok.html"));
+    expect(outInsideBundle(b, join(dir, "ok.html"))).toBe(false);
   });
 
   test("S109 the catalog says what agreement does not establish", () => {

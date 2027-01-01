@@ -4,7 +4,7 @@
  * The signature artifact (manifest.sigstore.json) is the only file exempt
  * from listing, because it is produced after the manifest and covers it.
  */
-import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, statSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, readlinkSync, realpathSync, statSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, relative, resolve, sep } from "node:path";
 import { canonicalSha256, sha256Hex } from "../schema/canonical.ts";
 
@@ -91,11 +91,22 @@ export function checkManifest(root: string): ManifestCheck {
   return { ok: true, files: manifest.files.length };
 }
 
-/** The real location a path will have: the nearest ancestor that exists, resolved through symlinks and the filesystem's own spelling, plus the part not yet created. */
-function realTarget(p: string): string {
+const MAX_LINK_HOPS = 40;
+
+/**
+ * The real location a path will have: the nearest ancestor that exists, resolved
+ * through symlinks and the filesystem's own spelling, plus the part not yet
+ * created. A link whose target does not exist yet is followed too, because a
+ * write through it creates the target.
+ */
+function realTarget(p: string, hops = 0): string {
   let head = resolve(p);
   const tail: string[] = [];
   while (!existsSync(head) && dirname(head) !== head) {
+    if (lstatSync(head, { throwIfNoEntry: false })?.isSymbolicLink()) {
+      if (hops >= MAX_LINK_HOPS) throw new BundleError(`${p}: too many symbolic links`, p);
+      return realTarget(join(resolve(realpathSync.native(dirname(head)), readlinkSync(head)), ...tail), hops + 1);
+    }
     tail.unshift(basename(head));
     head = dirname(head);
   }
