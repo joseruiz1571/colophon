@@ -9,6 +9,7 @@
  * Fails closed: no key and no identity means no verification, exit 1.
  * With --replay, all of that runs first on a private copy of the bundle; only if
  * it passes is the staged policy run over the recorded inputs (COL-12).
+ * With --anchor, the manifest signature must also be in the transparency log (D63).
  * With --out, writes a second OSCAL AR for the verify-phase controls.
  */
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -24,7 +25,7 @@ import { sha256Hex } from "../schema/canonical.ts";
 import type { ReplayLimits } from "../policy/isolated.ts";
 import { checkManifest, hashFile, listFiles, MANIFEST, outInsideBundle, SIGNATURE, type Manifest } from "./manifest.ts";
 import { replayVerdicts, type ReplayOutcome, type ReplayTrace, type StagedPolicyFile } from "./replay.ts";
-import { SignError, verifyBlob } from "./sign.ts";
+import { logEntryOf, SignError, verifyBlob } from "./sign.ts";
 
 export type VerifyBundleOptions = {
   dir: string;
@@ -32,6 +33,8 @@ export type VerifyBundleOptions = {
   certIdentityRegexp?: string;
   oidcIssuer?: string;
   out?: string;
+  /** Also require a verified transparency-log entry for the manifest signature. Records are signed offline; the manifest covers their bytes. */
+  anchor?: boolean;
   /** Also run the staged policy over the recorded inputs (COL-12). Off, OPA is never launched. */
   replay?: boolean;
   replayLimits?: ReplayLimits;
@@ -116,7 +119,7 @@ function checkEvidence(dir: string, lines: string[], failures: string[]): void {
 }
 
 /** A private copy of every file the bundle holds, so custody and replay read the same bytes whatever happens to the original meanwhile. */
-function copyBundle(from: string, to: string): void {
+export function copyBundle(from: string, to: string): void {
   for (const f of listFiles(from)) {
     mkdirSync(dirname(join(to, f)), { recursive: true });
     writeFileSync(join(to, f), readFileSync(join(from, f)), { mode: 0o600 });
@@ -171,10 +174,17 @@ function verifyAt(o: VerifyBundleOptions, dir: string): VerifyOutcome {
     results.push({ control: sigControl, state: "not-satisfied", rationale: `${SIGNATURE} is missing from the bundle.`, cited: [] });
   } else {
     try {
-      if (o.pubkey) verifyBlob({ blob: manifestFile, bundle: sigFile, pubkey: o.pubkey });
-      else verifyBlob({ blob: manifestFile, bundle: sigFile, certIdentityRegexp: o.certIdentityRegexp!, oidcIssuer: o.oidcIssuer! });
+      const signed = { blob: manifestFile, bundle: sigFile, anchor: o.anchor === true };
+      if (o.pubkey) verifyBlob({ ...signed, pubkey: o.pubkey });
+      else verifyBlob({ ...signed, certIdentityRegexp: o.certIdentityRegexp!, oidcIssuer: o.oidcIssuer! });
       lines.push(`signature: ok (${SIGNATURE} verifies over ${MANIFEST}${o.pubkey ? ` with ${o.pubkey}` : " keyless"})`);
-      results.push({ control: sigControl, state: "satisfied", rationale: `cosign verify-blob succeeded over ${MANIFEST} using ${o.pubkey ? "the presented public key" : `certificate identity ${o.certIdentityRegexp} issued by ${o.oidcIssuer}`}.`, cited: sigEvidenceId ? [sigEvidenceId] : [] });
+      let logged = "";
+      if (o.anchor) {
+        const entry = logEntryOf(sigFile)!;
+        logged = ` The signature is in the transparency log (entry ${entry.logIndex}${entry.integratedAt ? `, ${entry.integratedAt}` : ""}).`;
+        lines.push(`anchor: ok (transparency-log entry ${entry.logIndex}${entry.integratedAt ? `, logged ${entry.integratedAt}` : ", no log time stated"}; it covers ${MANIFEST}, not the time of any call)`);
+      }
+      results.push({ control: sigControl, state: "satisfied", rationale: `cosign verify-blob succeeded over ${MANIFEST} using ${o.pubkey ? "the presented public key" : `certificate identity ${o.certIdentityRegexp} issued by ${o.oidcIssuer}`}.${logged}`, cited: sigEvidenceId ? [sigEvidenceId] : [] });
     } catch (e) {
       const msg = e instanceof SignError ? e.message : String(e);
       failures.push(`signature: ${msg}`);

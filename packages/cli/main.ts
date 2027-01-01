@@ -9,12 +9,13 @@ import { normalizeAgentcoreDogwood } from "../adapters/agentcore-dogwood/index.t
 import { FixtureAwsConfigProvider, normalizeAwsConfig } from "../adapters/aws-config/index.ts";
 import { normalizeClaudeHook } from "../adapters/claude-hook/index.ts";
 import { createBundle, outInsideBundle } from "../bundle/manifest.ts";
-import { offlineSigningConfig, signBlobKeyless, signBlobWithKey, verifyBlob } from "../bundle/sign.ts";
+import { offlineSigningConfig, signBlobAnchored, signBlobKeyless, signBlobWithKey, verifyBlob } from "../bundle/sign.ts";
 import { verifyBundle } from "../bundle/verify.ts";
 import { loadScenario, runScenario } from "../gate/agent.ts";
 import { bindRecord, lintRecord, recordSignaturePath, runGate, type KeylessIdentity } from "../gate/server.ts";
 import { serveUpstream } from "../gate/upstream.ts";
 import { findingsFromDir, validateFinding, writeFindings, buildFindings } from "../export/finding/index.ts";
+import { exportPoc } from "../export/poc/index.ts";
 import { isPostToolEvent, recordOutcome, runHook, sealSession, settingsSnippet } from "../hook/index.ts";
 import { pluginHook, pluginOutcome, pluginSeal, pluginStart } from "../plugin/index.ts";
 import { draftDeclaration, readSources, renderDraft, summarize } from "../init/index.ts";
@@ -81,9 +82,13 @@ const USAGE = `colophon — signed session packets for AI agent tool use
   export finding --trace <file> --out <dir> [--record <r>] [--source <pep>] [--session <id>]
   export finding --from <dir> --out <dir> [--source <pep>]
   export finding validate <file>
+  export poc <bundle> (--pubkey <pub> | <identity>) --out <file.json>
+           (a verified packet's Decisions under the Proof-of-Control claim names; not a Proof-of-Control token, and the packet is not touched)
   bundle create --from <stage> --out <dir>
-  bundle sign <dir> --key <cosign.key> [--password <pw>] | --keyless
-  bundle verify <dir> (--pubkey <pub> | --certificate-identity-regexp <re> --oidc-issuer <url>) [--replay] [--out <dir>]
+  bundle sign <dir> --key <cosign.key> [--password <pw>] [--anchor] | --keyless
+           (--anchor: also enter the signature in the public Rekor log; needs the network, and the entry is public and permanent)
+  bundle verify <dir> (--pubkey <pub> | --certificate-identity-regexp <re> --oidc-issuer <url>) [--anchor] [--replay] [--out <dir>]
+           (--anchor: fail unless the manifest signature has a verified transparency-log entry)
            (--replay: after custody passes, run the packet's own policy over its recorded inputs; exit 0 only if every verdict agrees)
   view <dir> (--pubkey <pub> | --certificate-identity-regexp <re> --oidc-issuer <url>) --out <file.html>
   demo [--out out/demo] [--keyless]
@@ -466,6 +471,18 @@ async function main(argv: string[]): Promise<number> {
     return 0;
   }
 
+  if (cmd === "export" && sub === "poc") {
+    const dir = more[0] ?? fail("export poc <bundle> (--pubkey <pub> | <identity>) --out <file.json>");
+    const file = str(flags, "out");
+    const r = exportPoc({ dir, out: file, pubkey: str(flags, "pubkey", false) || undefined, ...keylessFlags(flags) });
+    if (!r.ok) {
+      for (const f of r.failures) process.stderr.write(`FAIL ${f}\n`);
+      fail(`${dir}: refusing to export a packet that did not verify; nothing was written`);
+    }
+    out(`${file}: ${r.doc.claims.length} claims from a verified packet (${r.doc.disclosure.tier}; not a Proof-of-Control token)`);
+    return 0;
+  }
+
   if (cmd === "bundle" && sub === "create") {
     const m = createBundle(str(flags, "from"), str(flags, "out"));
     out(`${str(flags, "out")}: ${m.files.length} files, root_sha256 ${m.root_sha256}`);
@@ -477,7 +494,12 @@ async function main(argv: string[]): Promise<number> {
     const manifest = join(dir, "manifest.json");
     const sig = join(dir, "manifest.sigstore.json");
     if (flags["keyless"]) signBlobKeyless({ blob: manifest, out: sig });
-    else {
+    else if (flags["anchor"] === true) {
+      const entry = signBlobAnchored({ blob: manifest, key: str(flags, "key"), password: str(flags, "password", false), out: sig });
+      out(`anchored: transparency-log entry ${entry.logIndex}${entry.integratedAt ? `, logged ${entry.integratedAt}` : ""} (public and permanent)`);
+      out(`written: ${sig} (not yet verified; run bundle verify --anchor)`);
+      return 0;
+    } else {
       const key = str(flags, "key");
       signBlobWithKey({ blob: manifest, key, password: str(flags, "password", false), out: sig, signingConfig: offlineSigningConfig(resolve(key, "..")) });
     }
@@ -487,7 +509,7 @@ async function main(argv: string[]): Promise<number> {
 
   if (cmd === "bundle" && sub === "verify") {
     const dir = more[0] ?? fail("bundle verify <dir> --pubkey <pub>");
-    const r = verifyBundle({ dir, pubkey: str(flags, "pubkey", false) || undefined, ...keylessFlags(flags), out: str(flags, "out", false) || undefined, replay: flags["replay"] === true });
+    const r = verifyBundle({ dir, pubkey: str(flags, "pubkey", false) || undefined, ...keylessFlags(flags), out: str(flags, "out", false) || undefined, anchor: flags["anchor"] === true, replay: flags["replay"] === true });
     for (const l of r.lines) out(l);
     for (const f of r.failures) process.stderr.write(`FAIL ${f}\n`);
     // Custody and replay are two answers, so they are two lines; the exit code needs both when both were asked.

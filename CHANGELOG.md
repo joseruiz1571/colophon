@@ -2,7 +2,23 @@
 
 Each entry names the SPEC sections, claims and decisions behind it. STATUS.md says which claims pass.
 
+## From v0.1.0 to now
+
+v0.2.0 (released 2026-12-07) added the Claude Code plugin, `colophon init` and the GitHub Action. Everything after it is on `main` and in no release yet:
+
+- hardening from the adversarial audit (D59)
+- verdict replay, `bundle verify --replay` and COL-12 (D60)
+- the sandbox symlink fix (D61)
+- harness-reported outcomes and actor fields such as `agent_id` (D62)
+- `export poc` and `--anchor` (D63)
+
 ## Unreleased
+
+Proof-of-Control claim-set export and optional log anchoring (SPEC F22, S118 to S124, D63).
+
+- `colophon export poc <bundle> --out <file.json>` restates a verified packet's Decisions, and any harness-reported outcomes, under the Proof-of-Control claim names. Claims Colophon cannot make are null with a reason. It refuses a packet that does not verify, and it never writes to the packet. The file is not a Proof-of-Control evidence token.
+- `bundle sign --anchor` also enters a local key signature in the public Rekor log, and `bundle verify --anchor` requires a verified entry. Both fail closed. Without the flag nothing changes and nothing leaves the machine.
+- The README is shorter. Its detail moved to `docs/reference.md`.
 
 Actor fields and harness-reported outcomes (SPEC F21, S111 to S117, D62).
 
