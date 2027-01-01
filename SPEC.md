@@ -43,20 +43,20 @@ This document defines done. Every numbered claim below has a command-line probe.
 colophon/
   SPEC.md STATUS.md DECISIONS.md README.md
   packages/
-    schema/      JSON Schema 2020-12: declaration, record, decision; record builder
+    schema/      JSON Schema 2020-12: declaration, record, decision, harness-reported outcome; record builder
     policy/      Rego: record.rego (lint), gate.rego (verdicts), tests
     gate/        reference MCP stdio PEP + demo upstream + scenario runner
-    trace/       hash chain, redaction, chain verify
+    trace/       hash chain over Decisions, and a separate chain for harness-reported outcomes (D62)
     normalize/   PEP-agnostic Decision type
     evidence/    content-addressed store + citation guard
     catalog/     YAML controls + deterministic checks
     report/      OSCAL AR 1.2.3 + narrative + back-matter rlinks
     bundle/      manifest, sign, verify
     adapters/    colophon-gate, claude-hook (fixture), aws-config (CloudTrail/IAM fixture), agentcore-dogwood (AgentCore+Dogwood AuthorizeAction + APPLICATION_LOGS capture; no AWS SDK)
-    hook/        Colophon as a Claude Code PreToolUse hook (`colophon hook`) + session-end `colophon seal`: the gate's verdict path over a second transport
+    hook/        Colophon as a Claude Code PreToolUse hook (`colophon hook`) plus PostToolUse outcomes (`colophon hook` dispatches on hook_event_name, or `hook outcome`) and session-end `colophon seal`
     export/      GRC Eng Club Finding v1 speaker (Decision stream → finding.schema.json; not a collector)
     view/        `colophon view`: one static, script-free HTML page per packet (verifier output + signed content only); `colophon summary`: the Markdown PR comment (F18)
-    plugin/      `colophon plugin start|hook|seal`: the Claude Code plugin's routing (state folder, keys, Record, session pin, auto-seal)
+    plugin/      `colophon plugin start|hook|outcome|seal`: the Claude Code plugin's routing (state folder, keys, Record, session pin, auto-seal)
     init/        `colophon init`: a draft Declaration from Claude Code permission settings (unsigned intent; D41)
     cli/         `colophon` entry point
     fixtures/    declarations, scenarios, gate inputs, hook events, aws, upstream tree, proof-of-control (vendored checklist + canonical vectors)
@@ -227,13 +227,13 @@ Not claimed: that the draft is the right policy, that it reproduces Claude Code'
 
 ### F17 · Colophon as a Claude Code plugin (one install, sealed at session end)
 
-The hook and seal of F10, packaged so a stranger installs once and never pastes settings or runs `seal` by hand. `.claude-plugin/` holds the plugin manifest and a one-plugin marketplace; `plugin/hooks.json` registers three hooks through one wrapper, `plugin/bin/colophon-plugin.sh`; `packages/plugin/` routes each event (`colophon plugin start|hook|seal`). State lives in Claude Code's per-plugin data folder (`CLAUDE_PLUGIN_DATA`, else `COLOPHON_HOME`, else `~/.colophon`); nothing is written into the user's project. The Declaration in force is `COLOPHON_DECLARATION`, else `.colophon/declaration.yaml` in the project, else a per-project copy of `plugin/declarations/starter.yaml`; `colophon init` (F16, D41) belongs at that last step (D52). Keys and the Record for a first-time user: D51. Claim ids start at S87 so the parallel lanes (init, CI action) can take S67 onward without colliding.
+The hook and seal of F10, packaged so a stranger installs once and never pastes settings or runs `seal` by hand. `.claude-plugin/` holds the plugin manifest and a one-plugin marketplace; `plugin/hooks.json` registers SessionStart, PreToolUse and SessionEnd, and also PostToolUse and PostToolUseFailure (D62), through one wrapper, `plugin/bin/colophon-plugin.sh`; `packages/plugin/` routes each event (`colophon plugin start|hook|outcome|seal`). State lives in Claude Code's per-plugin data folder (`CLAUDE_PLUGIN_DATA`, else `COLOPHON_HOME`, else `~/.colophon`); nothing is written into the user's project. The Declaration in force is `COLOPHON_DECLARATION`, else `.colophon/declaration.yaml` in the project, else a per-project copy of `plugin/declarations/starter.yaml`; `colophon init` (F16, D41) belongs at that last step (D52). Keys and the Record for a first-time user: D51. Claim ids start at S87 so the parallel lanes (init, CI action) can take S67 onward without colliding.
 
 Not claimed: that the plugin was exercised inside a live Claude Code session from the build machine (the events are Claude Code's documented hook input, piped through the same command line `hooks.json` runs); that a hook Claude Code times out is refused (Claude Code decides that, D53); a signing identity beyond "this machine's key".
 
 | # | Claim | Probe | Pass |
 |---|---|---|---|
-| S87 | The repository is a Claude Code plugin and its own marketplace: `.claude-plugin/plugin.json` names `colophon` and points at `plugin/hooks.json`, which registers SessionStart, PreToolUse with an empty matcher (every tool, 30 s) and SessionEnd (≥ 30 s, since Claude Code otherwise gives a SessionEnd hook 1.5 s), each as `sh "${CLAUDE_PLUGIN_ROOT}/plugin/bin/colophon-plugin.sh" <start\|hook\|seal> "${CLAUDE_PLUGIN_DATA}"`; the marketplace lists the one plugin at `./`; the starter Declaration validates, declares Claude Code's no-access bookkeeping tools, and does not admit writes to `.colophon/`. | `bun test tests/plugin.test.ts -t S87 2>&1 \| tail -5; jq -r '.plugins[0].name + "@" + .plugins[0].source' .claude-plugin/marketplace.json; $CLI declare validate plugin/declarations/starter.yaml` | 0 fail; ≥ 2 pass; `colophon@./`; `valid declaration (claude-code-starter)` |
+| S87 | The repository is a Claude Code plugin and its own marketplace: `.claude-plugin/plugin.json` names `colophon` and points at `plugin/hooks.json`, which registers SessionStart, PreToolUse with an empty matcher (every tool, 30 s), PostToolUse and PostToolUseFailure, and SessionEnd (≥ 30 s, since Claude Code otherwise gives a SessionEnd hook 1.5 s), each as `sh "${CLAUDE_PLUGIN_ROOT}/plugin/bin/colophon-plugin.sh" <start\|hook\|outcome\|seal> "${CLAUDE_PLUGIN_DATA}"`; the marketplace lists the one plugin at `./`; the starter Declaration validates, declares Claude Code's no-access bookkeeping tools, and does not admit writes to `.colophon/`. | `bun test tests/plugin.test.ts -t S87 2>&1 \| tail -5; jq -r '.plugins[0].name + "@" + .plugins[0].source' .claude-plugin/marketplace.json; $CLI declare validate plugin/declarations/starter.yaml` | 0 fail; ≥ 2 pass; `colophon@./`; `valid declaration (claude-code-starter)` |
 | S88 | From an empty state folder, the first SessionStart in a project generates a cosign key pair (private key mode 600), copies the starter with a fresh `id` and a `review_due` 90 days out, builds and signs a Record that verifies, pins it to the session, prints a JSON `systemMessage` that says the session is recorded and names the starter, and writes nothing into the project. | `bun test tests/plugin.test.ts -t S88 2>&1 \| tail -5` | 0 fail; ≥ 1 pass |
 | S89 | Every PreToolUse event through the wrapper binds the session's pinned Record and is decided by `gate.rego` into a chained trace: under the starter, Read and an Edit in `src/` allow, a Write at the project root and one to `.colophon/` deny `COL-GATE-SANDBOX`, Bash and an https WebFetch ask, an http WebFetch denies `COL-GATE-DESTINATION`, TodoWrite allows, an undeclared MCP tool denies `COL-GATE-UNKNOWN-TOOL`; every line carries the pinned `record_sha256`. A project's `.colophon/declaration.yaml` wins over the starter; editing it mid-session does not move that session's Record, and the next session signs and binds the edit. | `bun test tests/plugin.test.ts -t S89 2>&1 \| tail -5` | 0 fail; ≥ 2 pass |
 | S90 | The plugin fails closed in front of the gate. With no `bun`, with dependencies not installed, when the hook process crashes or exits non-zero, and when it answers with anything but a decision, the wrapper itself answers `deny` under `[COL-GATE-OPA-ERROR]` and exits 0 (Claude Code lets a call through on a non-zero exit without a decision). A session for which no Record can be built (an invalid Declaration) is refused by runHook's fail-closed path, and that refusal is appended to the trace. | `bun test tests/plugin.test.ts -t S90 2>&1 \| tail -5` | 0 fail; ≥ 2 pass |
@@ -305,6 +305,22 @@ Not claimed: that a recorded input is true, that a verdict was enforced, that a 
 | S108 | COL-12 is all or nothing. The classes add up to the number of Decisions. One unmatched row in any trace, no Decisions, an empty trace beside a good one, or a trace with no head is not-satisfied. A foreign row carrying a native row's digests is not run. | `bun test tests/replay.test.ts -t S108 2>&1 \| tail -5` | 0 fail; ≥ 4 pass |
 | S109 | `verification-results.json` lists COL-12 beside COL-08 and COL-09 when replay was requested, citing the manifest digest, the OPA version and per-trace counts. A report path inside the bundle is refused before anything is written, by any link that leads there, existing or not. The catalog entry says what agreement does not establish. | `bun test tests/replay.test.ts -t S109 2>&1 \| tail -5` | 0 fail; ≥ 5 pass |
 
+### F21 · Actor fields and harness-reported outcomes (D62)
+
+Optional actor fields on a Decision (`agent_id`, `parent_agent_id`, `principal`, `grant_ref`, `tool_use_id`) are copied from hook input when the harness supplied them and omitted otherwise. `session_id` is never written into `agent_id` or `principal`. Credential-shaped values are redacted before the Decision is hashed.
+
+A `PostToolUse` or `PostToolUseFailure` event appends a harness-reported outcome to `<trace-dir>/<session>.outcomes.jsonl`, a hash chain of its own. It is not a Decision and not an independent witness. `correlation_status` is `matched_allow`, `matched_escalate` (a report of a run after an escalation, not proof a human saw or approved anything), `bypass_after_deny`, or `orphaned_unmediated`. `bundle verify` checks the chain and the `decision_sha256` back-reference. Anomalies are printed and do not by themselves fail verification. A broken chain or a lying back-reference does, and is not signed. `--replay` does not read outcomes. A packet with no outcomes file is unchanged: verify prints no outcome line. The plugin registers both post-tool events on `colophon-plugin.sh outcome`, which never emits a PreToolUse deny.
+
+| # | Claim | Probe | Pass |
+|---|---|---|---|
+| S111 | A PreToolUse allow that carries `agent_id` and `parent_agent_id` is followed by a PostToolUse outcome `matched_allow` / `reported_ok` with those same fields. `session_id` is not copied into `agent_id` or `principal`. The Decision keeps `tool_use_id` and the `claude.tool_use_id` context reason. | `bun test tests/outcome.test.ts -t S111 2>&1 \| tail -5` | 0 fail; ≥ 1 pass |
+| S112 | PostToolUseFailure after an allow is `reported_error` and `matched_allow`. The error text is not stored; the outcome keeps only `output_sha256`. | `bun test tests/outcome.test.ts -t S112 2>&1 \| tail -5` | 0 fail; ≥ 1 pass |
+| S113 | PostToolUse after an escalate is `matched_escalate`. The narrative says this is the harness's report of a run after an escalation, not proof that a human saw or approved anything. | `bun test tests/outcome.test.ts -t S113 2>&1 \| tail -5` | 0 fail; ≥ 1 pass |
+| S114 | PostToolUse after a deny is `bypass_after_deny` and cites that Decision. | `bun test tests/outcome.test.ts -t S114 2>&1 \| tail -5` | 0 fail; ≥ 1 pass |
+| S115 | PostToolUse with no matching PreToolUse is `orphaned_unmediated` and carries no `decision_sha256`. The same event sent to `colophon hook` prints `{}` and appends no Decision. `hook outcome` rejects an unknown flag with exit 1. | `bun test tests/outcome.test.ts -t S115 2>&1 \| tail -5` | 0 fail; ≥ 2 pass |
+| S116 | A credential-shaped tool response is redacted before it is hashed, and the raw value is not in the outcomes file. A credential-shaped `agent_id` is redacted on the Decision. A Decision that still carries one is refused before signing under COL-10. | `bun test tests/outcome.test.ts -t S116 2>&1 \| tail -5` | 0 fail; ≥ 2 pass |
+| S117 | `bundle verify` checks the outcome chain and `decision_sha256` back-references. `bypass_after_deny` and `orphaned_unmediated` are printed and do not by themselves fail verification. A lying back-reference fails. `--replay` counts only Decisions. A packet with no outcomes file prints no outcome line. A broken outcome chain is not signed. | `bun test tests/outcome.test.ts -t S117 2>&1 \| tail -5` | 0 fail; ≥ 3 pass |
+
 ### F9 · Club Finding export
 
 | # | Claim | Probe | Pass |
@@ -316,7 +332,7 @@ Not claimed: that a recorded input is true, that a verdict was enforced, that a 
 | # | Claim | Probe | Pass |
 |---|---|---|---|
 | S33 | README states the one-sentence product, the design rule, a proves / does-not-prove table, exactly the two commands, and points at STATUS.md. | `grep -c 'Custody is provable. Judgment is not.' README.md; grep -c 'bun install && bun run demo' README.md; grep -c 'bundle verify' README.md; grep -c 'STATUS.md' README.md` | all ≥ 1 |
-| S34 | STATUS.md has one row per probed claim S1–S67, S80–S110 and A1–A3; every `done` row names the probe run and the session date. | `grep -cE '^\| (S[0-9]+\|A[0-9]+) ' STATUS.md` | `101` |
+| S34 | STATUS.md has one row per probed claim S1–S67, S80–S117 and A1–A3; every `done` row names the probe run and the session date. | `grep -cE '^\| (S[0-9]+\|A[0-9]+) ' STATUS.md` | `108` |
 | S35 | DECISIONS.md records only decisions made in this repo, each with a rationale; it contains no operator brief. | `grep -ci 'operator brief' DECISIONS.md; grep -c '^### ' DECISIONS.md` | `0`; ≥ 8 |
 | S36 | `bun test` passes and `bun run typecheck` exits 0. | `bun test 2>&1 \| tail -3; bun run typecheck` | 0 fail; exit 0 |
 | S37 | `.github/workflows/ci.yml` pins Bun and Cosign 3.x, runs `bun install --frozen-lockfile`, typecheck, `bun test`, `opa test`, `bun run demo`, `bun tests/probes.ts`, asserts a `*.sigstore.json` exists, and runs `bundle verify`; signing in CI is keyless with a pinned certificate identity and issuer. | `grep -E 'cosign-installer\|cosign-release\|bun-version\|frozen-lockfile\|opa test\|bun run demo\|probes.ts\|sigstore.json\|bundle verify\|certificate-identity' .github/workflows/ci.yml \| wc -l` | ≥ 9 |

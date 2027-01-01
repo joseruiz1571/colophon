@@ -310,3 +310,16 @@ Neither reading is right for every tool: the filesystem goes up from where the l
 Stated limits. An honest write through such a path is refused even when both places are inside the sandbox. Only the `path` argument is read this way; a shell command is not. A link swapped between the check and the tool's own open is still not caught. Packets sealed before this keep the verdicts they recorded, and replay agrees with them, because it runs on the input the policy was shown.
 
 Author field says who typed (Claude Code); the operator asked for the fix, and refusing both-inside paths is the builder's choice to accept.
+
+### D62 · Actor fields, and a harness-reported outcome that is not a Decision (S111 to S117)
+The hook recorded a Decision and stopped. Nothing in the packet said which agent the harness claimed had called, or what the harness said happened after the answer. Both are now recorded, and neither is treated as a fact the hook observed.
+
+- **Actor fields, only when supplied.** `agent_id`, `parent_agent_id`, `principal`, `grant_ref` and `tool_use_id` are copied from hook input and omitted when absent. `session_id` is never written into `agent_id` or `principal`. Credential-shaped values are redacted before the Decision is hashed, and COL-10 scans the same fields.
+- **A second file.** A PostToolUse or PostToolUseFailure event appends one hash-chained outcome to `<session>.outcomes.jsonl`, not to the Decision trace. Every Decision line still validates as a Decision, and `--replay` still counts only Decisions. A packet with no outcomes file verifies as before and prints no outcome line.
+- **Correlation is computed, not trusted.** The status is taken from the last Decision with that redacted `tool_use_id`: `matched_allow`, `matched_escalate`, `bypass_after_deny`, or `orphaned_unmediated` when nothing matches. The caller cannot store a status the Decisions do not support.
+- **Anomalies are named and do not fail verification.** A report after a deny, or a report with no Decision, is printed by `bundle verify`, `colophon view` and the narrative. A broken chain or a back-reference that does not cite the Decision it names fails verification and is not signed.
+- **The plugin does not deny a call that already ran.** PostToolUse and PostToolUseFailure go through `colophon-plugin.sh outcome`, which prints `{}` and exits 0. The pasted settings fragment uses the same `hook` command; that command reads `hook_event_name` and does not append a Decision for a post-tool event.
+
+Stated limits. An outcome is the harness's own report. It does not prove the tool ran, succeeded, or was stopped, or that a human saw or approved an escalation. A `matched_escalate` outcome is the harness's report of a run after an escalation, not proof that a human saw or approved anything. The fields are not authenticated. `--replay` does not read them.
+
+Author field says who typed (Grok); the operator asked for actor fields and harness-reported outcomes, and the separate file, the anomaly lines that do not fail verification, and never filling agent_id from session_id are the builder's choices to accept.
