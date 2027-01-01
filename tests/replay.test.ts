@@ -202,6 +202,18 @@ describe("S102 --replay is a strict switch and custody comes first", () => {
   });
 });
 
+describe("S102 the private copy", () => {
+  test("S102 is removed when replay ends, and when a broken bundle stops the copy part way", () => {
+    const broken = join(dir, "broken");
+    cpSync(good, broken, { recursive: true });
+    symlinkSync(join(dir, "nowhere"), join(broken, "zz-dangling"));
+    const tmp = mkdtempSync(join(dir, "tmp-"));
+    expect(verify(good, ["--replay"], { TMPDIR: tmp }).code).toBe(0);
+    expect(verify(broken, ["--replay"], { TMPDIR: tmp }).code).toBe(1);
+    expect(readdirSync(tmp).filter((f) => f.startsWith("colophon-"))).toEqual([]);
+  });
+});
+
 describe("S105 a verdict the staged policy does not give is diverged", () => {
   const flip = (d: DecisionDraft): DecisionDraft => ({ ...d, effect: d.effect === "allow" ? "deny" : "allow" });
   test("S105 one flipped effect, re-chained and re-signed, passes custody and fails replay", () => {

@@ -115,13 +115,11 @@ function checkEvidence(dir: string, lines: string[], failures: string[]): void {
 }
 
 /** A private copy of every file the bundle holds, so custody and replay read the same bytes whatever happens to the original meanwhile. */
-function copyBundle(from: string): string {
-  const to = mkdtempSync(join(tmpdir(), "colophon-verify-"));
+function copyBundle(from: string, to: string): void {
   for (const f of listFiles(from)) {
     mkdirSync(dirname(join(to, f)), { recursive: true });
     writeFileSync(join(to, f), readFileSync(join(from, f)), { mode: 0o600 });
   }
-  return to;
 }
 
 export function verifyBundle(o: VerifyBundleOptions): VerifyOutcome {
@@ -129,8 +127,9 @@ export function verifyBundle(o: VerifyBundleOptions): VerifyOutcome {
   if (!existsSync(o.dir)) return refuse(`bundle directory not found: ${o.dir}`);
   if (o.out && outInsideBundle(o.dir, o.out)) return refuse(`${o.out}: refusing to write the report inside the bundle; an unlisted file would break its manifest`);
   if (!o.replay) return verifyAt(o, o.dir);
-  const copy = copyBundle(o.dir);
+  const copy = mkdtempSync(join(tmpdir(), "colophon-verify-"));
   try {
+    copyBundle(o.dir, copy);
     return verifyAt(o, copy);
   } finally {
     rmSync(copy, { recursive: true, force: true });
