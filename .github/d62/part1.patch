@@ -1,0 +1,55 @@
+diff --git a/DECISIONS.md b/DECISIONS.md
+index 68156cf..6820653 100644
+--- a/DECISIONS.md
++++ b/DECISIONS.md
+@@ -310,3 +310,16 @@ Neither reading is right for every tool: the filesystem goes up from where the l
+ Stated limits. An honest write through such a path is refused even when both places are inside the sandbox. Only the `path` argument is read this way; a shell command is not. A link swapped between the check and the tool's own open is still not caught. Packets sealed before this keep the verdicts they recorded, and replay agrees with them, because it runs on the input the policy was shown.
+ 
+ Author field says who typed (Claude Code); the operator asked for the fix, and refusing both-inside paths is the builder's choice to accept.
++
++### D62 · Actor fields, and a harness-reported outcome that is not a Decision (S111 to S117)
++The hook recorded a Decision and stopped. Nothing in the packet said which agent the harness claimed had called, or what the harness said happened after the answer. Both are now recorded, and neither is treated as a fact the hook observed.
++
++- **Actor fields, only when supplied.** `agent_id`, `parent_agent_id`, `principal`, `grant_ref` and `tool_use_id` are copied from hook input and omitted when absent. `session_id` is never written into `agent_id` or `principal`. Credential-shaped values are redacted before the Decision is hashed, and COL-10 scans the same fields.
++- **A second file.** A PostToolUse or PostToolUseFailure event appends one hash-chained outcome to `<session>.outcomes.jsonl`, not to the Decision trace. Every Decision line still validates as a Decision, and `--replay` still counts only Decisions. A packet with no outcomes file verifies as before and prints no outcome line.
++- **Correlation is computed, not trusted.** The status is taken from the last Decision with that redacted `tool_use_id`: `matched_allow`, `matched_escalate`, `bypass_after_deny`, or `orphaned_unmediated` when nothing matches. The caller cannot store a status the Decisions do not support.
++- **Anomalies are named and do not fail verification.** A report after a deny, or a report with no Decision, is printed by `bundle verify`, `colophon view` and the narrative. A broken chain or a back-reference that does not cite the Decision it names fails verification and is not signed.
++- **The plugin does not deny a call that already ran.** PostToolUse and PostToolUseFailure go through `colophon-plugin.sh outcome`, which prints `{}` and exits 0. The pasted settings fragment uses the same `hook` command; that command reads `hook_event_name` and does not append a Decision for a post-tool event.
++
++Stated limits. An outcome is the harness's own report. It does not prove the tool ran, succeeded, or was stopped, or that a human saw or approved an escalation. A `matched_escalate` outcome is the harness's report of a run after an escalation, not proof that a human saw or approved anything. The fields are not authenticated. `--replay` does not read them.
++
++Author field says who typed (Grok); the operator asked for actor fields and harness-reported outcomes, and the separate file, the anomaly lines that do not fail verification, and never filling agent_id from session_id are the builder's choices to accept.
+diff --git a/SPEC.md b/SPEC.md
+index bd16fec..ddf302a 100644
+--- a/SPEC.md
++++ b/SPEC.md
+@@ -43,20 +43,20 @@ This document defines done. Every numbered claim below has a command-line probe.
+ colophon/
+   SPEC.md STATUS.md DECISIONS.md README.md
+   packages/
+-    schema/      JSON Schema 2020-12: declaration, record, decision; record builder
++    schema/      JSON Schema 2020-12: declaration, record, decision, harness-reported outcome; record builder
+     policy/      Rego: record.rego (lint), gate.rego (verdicts), tests
+     gate/        reference MCP stdio PEP + demo upstream + scenario runner
+-    trace/       hash chain, redaction, chain verify
++    trace/       hash chain over Decisions, and a separate chain for harness-reported outcomes (D62)
+     normalize/   PEP-agnostic Decision type
+     evidence/    content-addressed store + citation guard
+     catalog/     YAML controls + deterministic checks
+     report/      OSCAL AR 1.2.3 + narrative + back-matter rlinks
+     bundle/      manifest, sign, verify
+     adapters/    colophon-gate, claude-hook (fixture), aws-config (CloudTrail/IAM fixture), agentcore-dogwood (AgentCore+Dogwood AuthorizeAction + APPLICATION_LOGS capture; no AWS SDK)
+-    hook/        Colophon as a Claude Code PreToolUse hook (`colophon hook`) + session-end `colophon seal`: the gate's verdict path over a second transport
++    hook/        Colophon as a Claude Code PreToolUse hook (`colophon hook`) plus PostToolUse outcomes (`colophon hook` dispatches on hook_event_name, or `hook outcome`) and session-end `colophon seal`
+     export/      GRC Eng Club Finding v1 speaker (Decision stream → finding.schema.json; not a collector)
+     view/        `colophon view`: one static, script-free HTML page per packet (verifier output + signed content only); `colophon summary`: the Markdown PR comment (F18)
+-    plugin/      `colophon plugin start|hook|seal`: the Claude Code plugin's routing (state folder, keys, Record, session pin, auto-seal)
++    plugin/      `colophon plugin start|hook|outcome|seal`: the Claude Code plugin's routing (state folder, keys, Record, session pin, auto-seal)
+     init/        `colophon init`: a draft Declaration from Claude Code permission settings (unsigned intent; D41)
+     cli/         `colophon` entry point
+     fixtures/    declarations, scenarios, gate inputs, hook events, aws, upstream tree, proof-of-control (vendored checklist + canonical vectors)
+@@ -227,13 +227,13 @@ Not claimed: that the draft is the right policy, that it reproduces Claude Code'
+ 
+ ### F17 · Colophon as a Claude Code plugin (one install, sealed at session end)
+ 
+-The hook and seal of F10, packaged so a stranger installs once and never pastes settings or runs `seal` by hand. `.claude-plugin/` holds the plugin manifest and a one-plugin marketplace; `plugin/hooks.json` registers three hooks through one wrapper, `plugin/bin/colophon-plugin.sh`; `packages/plugin/` routes each event (`colophon plugin start|hook|seal`). State lives in Claude Code's per-plugin data folder (`CLAUDE_PLUGIN_DATA`, else `COLOPHON_HOME`, else `~/.colophon`); nothing is written into the user's project. The Declaration in force is `COLOPHON_DECLARATION`, else `.colophon/declaration.yaml` in the project, else a per-project copy of `plugin/declarations/starter.yaml`; `colophon init` (F16, D41) belongs at that last step (D52). Keys and the Record for a first-time user: D51. Claim ids start at S87 so the parallel lanes (init, CI action) can take S67 onward without colliding.
