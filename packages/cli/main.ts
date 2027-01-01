@@ -477,7 +477,7 @@ async function main(argv: string[]): Promise<number> {
     const r = exportPoc({ dir, out: file, pubkey: str(flags, "pubkey", false) || undefined, ...keylessFlags(flags) });
     if (!r.ok) {
       for (const f of r.failures) process.stderr.write(`FAIL ${f}\n`);
-      fail(`${dir}: refusing to export a packet that did not verify; nothing was written`);
+      fail(`${dir}: not exported; nothing was written`);
     }
     out(`${file}: ${r.doc.claims.length} claims from a verified packet (${r.doc.disclosure.tier}; not a Proof-of-Control token)`);
     return 0;

@@ -166,6 +166,8 @@ describe("S121 no export from a packet that does not verify", () => {
     writeFileSync(out, "earlier");
     const r = run([d, ...trust, "--out", out]);
     expect(r.stderr).toMatch(why);
+    // The summary names no cause: a packet can verify and still be refused.
+    expect(r.stderr).not.toContain("did not verify");
     expect(r.status).toBe(1);
     expect(readFileSync(out, "utf8")).toBe("earlier");
     expect(readdirSync(dir).filter((f) => f.endsWith(".tmp"))).toEqual([]);
