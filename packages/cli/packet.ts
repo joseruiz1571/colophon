@@ -15,6 +15,7 @@ import { verifyBundle } from "../bundle/verify.ts";
 import { EvidenceStore } from "../evidence/store.ts";
 import type { Decision } from "../normalize/decision.ts";
 import { buildNarrative } from "../report/narrative.ts";
+import { parseOutcomes, verifyOutcomeSnapshot, type OutcomeSnapshot } from "../trace/outcome.ts";
 import { buildAssessmentResults, validateOscal } from "../report/oscal.ts";
 import { canonicalSha256 } from "../schema/canonical.ts";
 import type { ColophonRecord } from "../schema/record.ts";
@@ -33,6 +34,8 @@ export type PacketInput = {
   tracePath: string;
   /** The frozen trace, when the caller already read it (sealSession counts from it). Taken from tracePath otherwise. */
   snapshot?: TraceSnapshot;
+  /** Harness-reported outcomes, frozen with the trace. Omitted when the session has none, so the packet layout is unchanged. */
+  outcomes?: { fileName: string } & OutcomeSnapshot;
   record?: { path: string; sigPath: string; record: ColophonRecord };
   selftestPath?: string;
   extraEvidence?: { kind: string; payload: unknown }[];
@@ -50,6 +53,8 @@ export type PacketOutput = {
   task: string;
   /** The head of the trace this packet holds; the live trace may have grown since. */
   head: TraceHead;
+  /** The outcome head this packet holds, or null when the session recorded none. */
+  outcomesHead: { lines: number; last_sha256: string | null } | null;
 };
 
 const CATALOG_PATH = join(import.meta.dir, "../catalog/controls.yaml");
@@ -168,6 +173,13 @@ export function assessToDir(i: Omit<PacketInput, "signer" | "outRoot" | "name"> 
   if (snapshot.head === null) throw new Error(`trace is not sealed (${headPath(i.tracePath)} missing); refusing to package a trace without its head commitment`);
   writeFileSync(join(stage, "trace", traceName), snapshot.trace);
   writeFileSync(join(stage, "trace", headPath(traceName)), snapshot.head);
+  const outcomeRecords = i.outcomes ? parseOutcomes(i.outcomes.trace) : [];
+  if (i.outcomes) {
+    if (i.outcomes.head === null) throw new Error(`outcomes are not sealed (${headPath(i.outcomes.fileName)} missing); refusing to package an outcome file without its head commitment`);
+    mkdirSync(join(stage, "outcomes"), { recursive: true });
+    writeFileSync(join(stage, "outcomes", i.outcomes.fileName), i.outcomes.trace);
+    writeFileSync(join(stage, "outcomes", headPath(i.outcomes.fileName)), i.outcomes.head);
+  }
   copyFileSync(CATALOG_PATH, join(stage, "catalog", "controls.yaml"));
   if (i.record) {
     mkdirSync(join(stage, "records"), { recursive: true });
@@ -192,11 +204,11 @@ export function assessToDir(i: Omit<PacketInput, "signer" | "outRoot" | "name"> 
 
   const observedMode = observedEnforcementMode(i.extraEvidence);
   const catalog = loadCatalog();
-  const baseCtx = { source: i.source, record: i.record?.record ?? null, decisions, trace: traceCheck, store, ids, policies };
+  const baseCtx = { source: i.source, record: i.record?.record ?? null, decisions, trace: traceCheck, store, ids, policies, ...(outcomeRecords.length > 0 ? { outcomes: outcomeRecords } : {}) };
   // Pass 1: assess with the limits text only, so the narrative can include the findings.
-  const limitsProbe = buildNarrative({ source: i.source, sessionId: i.sessionId, record: baseCtx.record, task: i.task, decisions, results: [], traceOk: traceCheck.ok, verifyCommand: i.verifyCommand, policies, observedMode });
+  const limitsProbe = buildNarrative({ source: i.source, sessionId: i.sessionId, record: baseCtx.record, task: i.task, decisions, results: [], traceOk: traceCheck.ok, verifyCommand: i.verifyCommand, policies, observedMode, ...(outcomeRecords.length > 0 ? { outcomes: outcomeRecords } : {}) });
   const pass1 = assess({ ...baseCtx, narrative: limitsProbe }, catalog);
-  const narrative = buildNarrative({ source: i.source, sessionId: i.sessionId, record: baseCtx.record, task: i.task, decisions, results: pass1, traceOk: traceCheck.ok, verifyCommand: i.verifyCommand, policies, observedMode });
+  const narrative = buildNarrative({ source: i.source, sessionId: i.sessionId, record: baseCtx.record, task: i.task, decisions, results: pass1, traceOk: traceCheck.ok, verifyCommand: i.verifyCommand, policies, observedMode, ...(outcomeRecords.length > 0 ? { outcomes: outcomeRecords } : {}) });
   ids.narrative = store.put(i.source, "narrative", { path: "report/narrative.md", text: narrative }).id;
   // Pass 2: same checks, now citing the narrative evidence item.
   const results = assess({ ...baseCtx, ids, narrative }, catalog);
@@ -255,6 +267,13 @@ export function buildPacket(input: PacketInput): PacketOutput {
     throw e;
   }
   const { results, decisions } = assessed;
+  if (i.outcomes) {
+    const checked = verifyOutcomeSnapshot(i.outcomes, decisions);
+    if (!checked.ok) {
+      rmSync(stage, { recursive: true, force: true });
+      throw new Error(`refusing to sign ${i.name}: outcomes ${checked.reason}`);
+    }
+  }
 
   // A credential-shaped value that survived redaction is not sealed into a
   // signed packet with a red row next to it. Refuse before the bundle exists,
@@ -268,6 +287,10 @@ export function buildPacket(input: PacketInput): PacketOutput {
   createBundle(stage, bundleDir);
   try {
     assertSnapshotBundled(bundleDir, basename(i.tracePath), i.snapshot, assessed.traceEvidenceId);
+    if (i.outcomes) {
+      const same = readFileSync(join(bundleDir, "outcomes", i.outcomes.fileName), "utf8") === i.outcomes.trace && readFileSync(join(bundleDir, "outcomes", headPath(i.outcomes.fileName)), "utf8") === i.outcomes.head;
+      if (!same) throw new Error("the bundled outcomes file or its head is not the snapshot the assessment was made from");
+    }
   } catch (e) {
     rmSync(bundleDir, { recursive: true, force: true });
     rmSync(stage, { recursive: true, force: true });
@@ -286,5 +309,5 @@ export function buildPacket(input: PacketInput): PacketOutput {
     rmSync(stage, { recursive: true, force: true });
     throw new Error(`bundle verify failed right after signing ${relative(process.cwd(), bundleDir)}; the bundle was removed: ${outcome.failures.join("; ")}`);
   }
-  return { name: i.name, bundleDir, signaturePath, decisions, results, sessionId: i.sessionId, source: i.source, task: i.task, head: JSON.parse(i.snapshot.head!) as TraceHead };
+  return { name: i.name, bundleDir, signaturePath, decisions, results, sessionId: i.sessionId, source: i.source, task: i.task, head: JSON.parse(i.snapshot.head!) as TraceHead, outcomesHead: i.outcomes?.head ? { lines: (JSON.parse(i.outcomes.head) as { lines: number }).lines, last_sha256: (JSON.parse(i.outcomes.head) as { last_sha256: string | null }).last_sha256 } : null };
 }
