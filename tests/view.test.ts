@@ -204,6 +204,7 @@ describe("inert, self-contained, and the same on every machine", () => {
         records: [{ file: x, name: x, owner: x, riskTier: x, autonomy: x, reviewDue: x, tools: [x], sha256: x }],
         policies: [{ path: x, sha256: x }],
         traces: [{ file: x, decisions: [{ source: x, effect: x as never, rule_ids: [x], reasons: [{ field: x, value: x }], tool: x, args_sha256: "0", args_redacted: { path: x }, call_index: 0, ts: x, prev_sha256: null, this_sha256: "0" }] }],
+        outcomes: [],
         controls: [{ id: x, title: x, objective: x, state: x, rationale: x, falsifier: x }],
         limits: { rows: [[`\`${x}\``, x]], closing: x },
       },
